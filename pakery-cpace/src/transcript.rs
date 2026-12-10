@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use pakery_core::crypto::Hash;
 use pakery_core::encoding::{lv_cat, o_cat};
 use pakery_core::SharedSecret;
+use zeroize::Zeroizing;
 
 use crate::ciphersuite::CpaceCiphersuite;
 
@@ -52,7 +53,8 @@ pub fn derive_isk<C: CpaceCiphersuite>(
     let mut dsi_isk = Vec::from(C::DSI);
     dsi_isk.extend_from_slice(b"_ISK");
 
-    let prefix = lv_cat(&[&dsi_isk, sid, k]);
+    // Holds K, which the draft (section 10.3) says must not be exposed.
+    let prefix = Zeroizing::new(lv_cat(&[&dsi_isk, sid, k]));
     let transcript = match mode {
         CpaceMode::InitiatorResponder => transcript_ir(ya, ad_a, yb, ad_b),
         CpaceMode::Symmetric => transcript_oc(ya, ad_a, yb, ad_b),

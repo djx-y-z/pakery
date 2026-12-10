@@ -32,9 +32,15 @@ pub fn prepend_len(data: &[u8]) -> Vec<u8> {
 
 /// Length-value concatenation: concatenate `prepend_len(arg)` for each argument.
 pub fn lv_cat(args: &[&[u8]]) -> Vec<u8> {
-    let mut result = Vec::new();
+    // An argument can be secret (CPace's password and K). Built in place, in a
+    // buffer that never grows: no temporary and no outgrown allocation is freed
+    // with a copy of it, so wiping the result is enough. A length takes at most
+    // 10 bytes of LEB128.
+    let capacity = args.iter().map(|arg| arg.len() + 10).sum();
+    let mut result = Vec::with_capacity(capacity);
     for arg in args {
-        result.extend_from_slice(&prepend_len(arg));
+        result.extend_from_slice(&leb128_encode(arg.len()));
+        result.extend_from_slice(arg);
     }
     result
 }

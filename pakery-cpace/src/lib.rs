@@ -1,6 +1,6 @@
 //! CPace balanced PAKE protocol implementation.
 //!
-//! Implements the CPace protocol per draft-irtf-cfrg-cpace-18 with
+//! Implements the CPace protocol per draft-irtf-cfrg-cpace-21 with
 //! pluggable ciphersuites.
 
 #![cfg_attr(not(feature = "std"), no_std)]
