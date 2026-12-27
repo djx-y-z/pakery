@@ -12,7 +12,7 @@ All protocol crates are generic over cryptographic primitives via traits defined
 
 | Crate | Protocol | Type | Spec | crates.io |
 |-------|----------|------|------|-----------|
-| [`pakery-cpace`](pakery-cpace/) | CPace | Balanced | [draft-irtf-cfrg-cpace](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) | [![crates.io](https://img.shields.io/crates/v/pakery-cpace.svg)](https://crates.io/crates/pakery-cpace) |
+| [`pakery-cpace`](pakery-cpace/) | CPace | Balanced | [draft-irtf-cfrg-cpace-21](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/21/) | [![crates.io](https://img.shields.io/crates/v/pakery-cpace.svg)](https://crates.io/crates/pakery-cpace) |
 | [`pakery-opaque`](pakery-opaque/) | OPAQUE | Augmented | [RFC 9807](https://www.rfc-editor.org/rfc/rfc9807) | [![crates.io](https://img.shields.io/crates/v/pakery-opaque.svg)](https://crates.io/crates/pakery-opaque) |
 | [`pakery-spake2`](pakery-spake2/) | SPAKE2 | Balanced | [RFC 9382](https://www.rfc-editor.org/rfc/rfc9382) | [![crates.io](https://img.shields.io/crates/v/pakery-spake2.svg)](https://crates.io/crates/pakery-spake2) |
 | [`pakery-spake2plus`](pakery-spake2plus/) | SPAKE2+ | Augmented | [RFC 9383](https://www.rfc-editor.org/rfc/rfc9383) | [![crates.io](https://img.shields.io/crates/v/pakery-spake2plus.svg)](https://crates.io/crates/pakery-spake2plus) |
@@ -52,7 +52,7 @@ All protocol crates are generic over cryptographic primitives via traits defined
 
 OPAQUE uses the base OPRF mode. The verifiable VOPRF and POPRF modes are standalone types in `pakery-crypto`'s `verifiable_oprf` module, not part of any PAKE.
 
-Optional: `argon2` feature enables Argon2id as a key-stretching function for OPAQUE.
+Optional: the `argon2` feature enables Argon2id, as the key-stretching function of OPAQUE and to hash the password for SPAKE2 and SPAKE2+.
 
 ## Quick example
 
@@ -106,6 +106,13 @@ let init_out = state.finish(&yb, b"ad_b", CpaceMode::InitiatorResponder).unwrap(
 // Both sides derive the same session key
 assert_eq!(init_out.isk.as_bytes(), resp_out.isk.as_bytes());
 ```
+
+`respond` and `finish` also succeed when the passwords differ: the keys are then
+different, and neither side is told. What an application has to do about that is
+listed under
+[What is left to the application](https://docs.rs/pakery-cpace/latest/pakery_cpace/#what-is-left-to-the-application)
+in `pakery-cpace`'s documentation; the other protocol crates have the same
+section.
 
 ## Features
 
