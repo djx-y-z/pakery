@@ -229,6 +229,9 @@ fn p256_dh_public_key_from_private() {
     let (sk, pk) = P256Dh::derive_keypair(&seed).unwrap();
     let pk2 = P256Dh::public_key_from_private(&sk).unwrap();
     assert_eq!(pk, pk2);
+    // A zero key: its public key would be the identity, which has no
+    // compressed encoding of NPK bytes.
+    assert!(P256Dh::public_key_from_private(&[0; 32]).is_err());
 }
 
 #[test]

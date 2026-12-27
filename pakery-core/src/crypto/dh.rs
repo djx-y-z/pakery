@@ -35,5 +35,8 @@ pub trait DhGroup {
     ) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), PakeError>;
 
     /// Compute the public key from a private key.
+    ///
+    /// A zero private key is an error: its public key would be the identity,
+    /// which [`diffie_hellman`](Self::diffie_hellman) never accepts.
     fn public_key_from_private(sk: &[u8]) -> Result<Vec<u8>, PakeError>;
 }

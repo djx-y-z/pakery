@@ -216,6 +216,7 @@ impl DhGroup for Ristretto255Dh {
     }
 
     fn public_key_from_private(sk: &[u8]) -> Result<Vec<u8>, PakeError> {
+        use subtle::ConstantTimeEq;
         // A reference, not a copy. ctgrind: the key stays secret through the
         // parse; only the accept/reject decision is declassified.
         let sk: &[u8; 32] = sk
@@ -224,6 +225,9 @@ impl DhGroup for Ristretto255Dh {
         let scalar = Zeroizing::new(
             scalar_from_canonical_secret(sk).ok_or(PakeError::InvalidInput("invalid scalar"))?,
         );
+        if pakery_core::ct::declassify_choice(scalar.ct_eq(&Scalar::ZERO)) {
+            return Err(PakeError::InvalidInput("secret key is zero"));
+        }
         let pk = mul(&RISTRETTO_BASEPOINT_POINT, &scalar)
             .compress()
             .to_bytes()
@@ -264,5 +268,7 @@ mod tests {
         assert_eq!(pk, pk2);
         assert_eq!(pk.len(), 32);
         assert!(Ristretto255Dh::public_key_from_private(&[0u8; 31]).is_err());
+        // A zero key: its public key would be the identity.
+        assert!(Ristretto255Dh::public_key_from_private(&[0u8; 32]).is_err());
     }
 }

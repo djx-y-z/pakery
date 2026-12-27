@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 
+use p256::elliptic_curve::ff::Field;
 use p256::ProjectivePoint;
 use pakery_core::crypto::dh::DhGroup;
 use pakery_core::PakeError;
@@ -77,6 +78,9 @@ impl DhGroup for P256Dh {
 
     fn public_key_from_private(sk: &[u8]) -> Result<Vec<u8>, PakeError> {
         let scalar = Zeroizing::new(scalar_from_bytes(sk)?);
+        if pakery_core::ct::declassify_choice(scalar.is_zero()) {
+            return Err(PakeError::InvalidInput("secret key is zero"));
+        }
         let pk = point_to_bytes(&mul(&ProjectivePoint::GENERATOR, &scalar));
         // ctgrind: the public key is public by definition.
         pakery_core::ct::declassify(&pk);
