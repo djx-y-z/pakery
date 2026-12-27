@@ -19,8 +19,10 @@
 # and source scope. (`[graph] exclude` below already takes ten crates of
 # that wave out of every check.)
 #
-# Schema and both spellings verified on cargo-deny 0.19.4 and on 0.20.2, the
-# version cargo-deny-action@v2 pins.
+# Schema and both spellings verified on cargo-deny 0.22.2, the version
+# cargo-deny-action@v2 pinned in December 2026. That tag moves: it ran 0.20.2
+# when this file was last revised, and a default changed in between (see
+# `[advisories]`).
 
 [graph]
 # Match what the CI test/check jobs actually compile. Without this, the
@@ -55,12 +57,14 @@ all-features = true
 exclude = ["elliptic-curve@0.13.8", "curve25519-dalek@4.1.3"]
 
 [advisories]
-# By default cargo-deny (0.20.2, the version cargo-deny-action@v2 runs)
-# denies vulnerabilities and unmaintained crates in the whole graph, but an
-# unsound advisory only for a crate a workspace member depends on directly,
-# and a yanked version only with a warning. The two lines below raise both to
-# the whole graph and an error, so an unsound or yanked transitive dependency
-# fails the check too. There is no severity threshold knob any more.
+# All three scopes are spelled out, because the defaults are weaker and have
+# changed under us: cargo-deny 0.22 narrowed `unmaintained` from the whole
+# graph to direct dependencies of workspace members, and cargo-deny-action@v2
+# picked that up without a change here. By default (0.22.2) an unsound or
+# unmaintained advisory fails the check only for such a direct dependency,
+# and a yanked version only warns. The three lines below make each an error
+# anywhere in the graph. There is no severity threshold knob any more.
+unmaintained = "all"
 unsound = "all"
 yanked = "deny"
 # Nothing is ignored, and an empty list is a deliberate statement rather than
