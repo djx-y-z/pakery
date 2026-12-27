@@ -31,7 +31,10 @@ rand_core = "0.10"
 # crate depends on it — it is a dev-dependency of pakery-crypto and a
 # dependency of the publish = false pakery-tests.
 getrandom = { version = "0.4", features = ["sys_rng"] }
-zeroize = { version = "1.9", features = ["derive"] }
+# 1.9.1 is the first release whose `Zeroizing` does not print what it holds
+# with `{:?}`, and the `Kdf`, `DhGroup`, `Oprf` and `Ksf` traits return key
+# material in it.
+zeroize = { version = "1.9.1", features = ["derive"] }
 subtle = { version = "2.6", default-features = false }
 zeroize_derive = "1.5"
 # `zeroize` makes a hasher wipe its state and its buffered input when it

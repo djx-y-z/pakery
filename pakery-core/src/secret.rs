@@ -91,4 +91,11 @@ mod tests {
         let rendered = format!("{:?}", SharedSecret::new(vec![0xAB; 4]));
         assert_eq!(rendered, "SharedSecret { bytes: \"[REDACTED]\" }");
     }
+    /// The crypto traits return key material as `Zeroizing<Vec<u8>>`, whose
+    /// `Debug` printed the bytes before zeroize 1.9.1.
+    #[test]
+    fn zeroizing_debug_hides_the_bytes() {
+        let rendered = alloc::format!("{:?}", zeroize::Zeroizing::new(vec![0xAB_u8; 4]));
+        assert!(!rendered.contains("171"), "{rendered}");
+    }
 }
