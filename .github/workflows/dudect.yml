@@ -38,7 +38,7 @@ jobs:
       - name: Run dudect benches
         working-directory: dudect
         shell: bash
-        run: cargo run --release 2>&1 | tee dudect-output.txt
+        run: cargo run --release --locked 2>&1 | tee dudect-output.txt
       - name: Evaluate t-values (|t| > 5 fails)
         working-directory: dudect
         run: |

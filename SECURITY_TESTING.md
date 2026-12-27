@@ -43,16 +43,16 @@ point back to.
   (thumbv7em), wasm, feature-combinations (each also running `pakery-crypto`'s
   unit tests), minimal-versions, coverage, and the documentation gate
   (`ci/check-docs.py`); `cargo audit` (over all three
-  lockfiles: the workspace's, `fuzz/`'s and `dudect/`'s) and cargo-deny on
-  every push and PR plus a weekly cron. cargo-deny runs twice, over two
-  different graphs: advisories, licences and sources over every crate cargo
-  resolves, and duplicate versions over the published graph alone
-  (`--exclude-unpublished`), because that gate is about what a consumer gets
-  rather than what the test crate pins. A plain `cargo deny check` therefore
-  fails by design — `deny.toml` carries both commands and the reasoning. Two
-  versions with advisories that only `pakery-tests` pulls in are taken out of
-  both graphs, and `ci/check-graph-exclude.py` fails if a published crate ever
-  reaches one.
+  lockfiles: the workspace's, `fuzz/`'s and `dudect/`'s; `ci.yml` fails if one
+  no longer matches its manifests) and cargo-deny on every push and PR plus a
+  weekly cron. cargo-deny runs twice, over two different graphs: advisories,
+  licences and sources over every crate cargo resolves, and duplicate versions
+  over the published graph alone (`--exclude-unpublished`), because that gate
+  is about what a consumer gets rather than what the test crate pins. A plain
+  `cargo deny check` therefore fails by design — `deny.toml` carries both
+  commands and the reasoning. Two versions with advisories that only
+  `pakery-tests` pulls in are taken out of both graphs, and
+  `ci/check-graph-exclude.py` fails if a published crate ever reaches one.
 - Code-level: `#![forbid(unsafe_code)]` everywhere, `subtle::ct_eq` on all
   secret comparisons, `zeroize` discipline, exact-length guards on all 8 OPAQUE
   `deserialize` fns, identity-point rejection after every DH/scalar-mult.

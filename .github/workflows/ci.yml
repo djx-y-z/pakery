@@ -18,6 +18,16 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --workspace --all-features
+      # fuzz/ and dudect/ are workspaces of their own, and nothing in this file
+      # builds them. A changed manifest in a library crate can leave their
+      # lockfiles behind: the scheduled runs would then resolve versions anew
+      # without a word, while audit.yml went on reading the committed file.
+      - name: Every lockfile matches its manifests
+        run: |
+          for dir in . fuzz dudect; do
+            cargo metadata --locked --format-version 1 \
+              --manifest-path "$dir/Cargo.toml" > /dev/null
+          done
 
   test:
     name: Test
