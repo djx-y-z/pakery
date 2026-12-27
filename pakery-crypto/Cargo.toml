@@ -21,6 +21,11 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = ["std", "ristretto255"]
+# The protocol crates come in without their default features, so that a build
+# with `std` off stays `no_std` with their suites on. Their own `std` features
+# are not forwarded here: none of them changes anything but the crate's
+# `#![no_std]` line, and a `pakery-cpace?/std` would put all four crates into the
+# lockfile of every dependent, used or not.
 std = ["pakery-core/std"]
 ristretto255 = ["dep:curve25519-dalek", "dep:sha2", "dep:hkdf", "dep:hmac", "dep:digest"]
 p256 = ["dep:p256", "dep:sha2", "dep:hkdf", "dep:hmac", "dep:digest"]

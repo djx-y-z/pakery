@@ -26,13 +26,21 @@ impl fmt::Display for PakeError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for PakeError {}
+// Not behind `std`: `core::error::Error` is stable since Rust 1.81.
+impl core::error::Error for PakeError {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use alloc::string::ToString;
+
+    /// The `Error` impl must not depend on the `std` feature: CI builds this
+    /// test with it off.
+    #[test]
+    fn implements_error_without_std() {
+        fn assert_error<E: core::error::Error>() {}
+        assert_error::<PakeError>();
+    }
 
     #[test]
     fn display_output_per_variant() {

@@ -17,10 +17,10 @@ authors = ["pakery contributors"]
 
 [workspace.dependencies]
 pakery-core = { version = "0.6.2", path = "pakery-core", default-features = false }
-pakery-cpace = { version = "0.6.2", path = "pakery-cpace" }
-pakery-opaque = { version = "0.6.2", path = "pakery-opaque" }
-pakery-spake2 = { version = "0.6.2", path = "pakery-spake2" }
-pakery-spake2plus = { version = "0.6.2", path = "pakery-spake2plus" }
+pakery-cpace = { version = "0.6.2", path = "pakery-cpace", default-features = false }
+pakery-opaque = { version = "0.6.2", path = "pakery-opaque", default-features = false }
+pakery-spake2 = { version = "0.6.2", path = "pakery-spake2", default-features = false }
+pakery-spake2plus = { version = "0.6.2", path = "pakery-spake2plus", default-features = false }
 pakery-crypto = { version = "0.6.2", path = "pakery-crypto" }
 digest = "0.11"
 # rand_core 0.10 ships no Cargo features at all, so there is nothing to opt out

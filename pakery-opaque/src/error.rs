@@ -49,8 +49,8 @@ impl fmt::Display for OpaqueError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for OpaqueError {}
+// Not behind `std`: `core::error::Error` is stable since Rust 1.81.
+impl core::error::Error for OpaqueError {}
 
 impl From<pakery_core::PakeError> for OpaqueError {
     fn from(e: pakery_core::PakeError) -> Self {
@@ -77,6 +77,14 @@ mod tests {
     use super::*;
     use alloc::string::ToString;
     use pakery_core::PakeError;
+
+    /// The `Error` impl must not depend on the `std` feature: CI builds this
+    /// test with it off.
+    #[test]
+    fn implements_error_without_std() {
+        fn assert_error<E: core::error::Error>() {}
+        assert_error::<OpaqueError>();
+    }
 
     #[test]
     fn display_output_per_variant() {

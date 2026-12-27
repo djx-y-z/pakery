@@ -182,6 +182,11 @@ jobs:
       - run: cargo check -p pakery-opaque --target thumbv7em-none-eabihf --no-default-features
       - run: cargo check -p pakery-spake2 --target thumbv7em-none-eabihf --no-default-features
       - run: cargo check -p pakery-spake2plus --target thumbv7em-none-eabihf --no-default-features
+      # Everything pakery-crypto has except `std`. The protocol features matter
+      # most: each brings in a protocol crate, and until 0.6.3 those came with
+      # their default `std`, so no suite built for this target. The host and
+      # wasm32 jobs below cannot show that, because both targets have `std`.
+      - run: cargo check -p pakery-crypto --target thumbv7em-none-eabihf --no-default-features --features ristretto255,p256,argon2,hazmat,cpace,spake2,spake2plus,opaque
 
   # The no_std job above only runs `cargo check`, which never compiles
   # `#[cfg(test)]` code. A unit test that builds only with `std` -- a `vec!`
@@ -219,9 +224,9 @@ jobs:
       - run: cargo check -p pakery-crypto --target wasm32-unknown-unknown
       # The line above builds the default features, `std` included. The two
       # below build the configuration without `std` — one group, with and
-      # without `hazmat` — for the wasm32 target. The no-std job above never
-      # checks pakery-crypto; feature-combinations builds it without `std`
-      # too, but only for the host.
+      # without `hazmat` — for the wasm32 target. The no-std job above checks
+      # every feature at once, for a bare-metal target; feature-combinations
+      # builds without `std` too, but only for the host.
       - run: cargo check -p pakery-crypto --target wasm32-unknown-unknown --no-default-features --features ristretto255
       - run: cargo check -p pakery-crypto --target wasm32-unknown-unknown --no-default-features --features ristretto255,hazmat
       # getrandom is a dev-dependency of pakery-crypto, and nothing in its

@@ -26,8 +26,8 @@ impl fmt::Display for Spake2Error {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for Spake2Error {}
+// Not behind `std`: `core::error::Error` is stable since Rust 1.81.
+impl core::error::Error for Spake2Error {}
 
 impl From<pakery_core::PakeError> for Spake2Error {
     fn from(e: pakery_core::PakeError) -> Self {
@@ -58,6 +58,14 @@ mod tests {
     use super::*;
     use alloc::string::ToString;
     use pakery_core::PakeError;
+
+    /// The `Error` impl must not depend on the `std` feature: CI builds this
+    /// test with it off.
+    #[test]
+    fn implements_error_without_std() {
+        fn assert_error<E: core::error::Error>() {}
+        assert_error::<Spake2Error>();
+    }
 
     #[test]
     fn display_output_per_variant() {
