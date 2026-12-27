@@ -7,6 +7,9 @@ on:
     branches: [main]
   workflow_call:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -312,6 +315,7 @@ jobs:
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Generate coverage
         id: coverage
+        shell: bash # adds pipefail
         run: |
           cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
           COVERAGE=$(cargo llvm-cov report --json | jq '.data[0].totals.lines.percent * 10 | round / 10')

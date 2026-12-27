@@ -41,14 +41,20 @@ jobs:
         run: cargo run --release --locked 2>&1 | tee dudect-output.txt
       - name: Evaluate t-values (|t| > 5 fails)
         working-directory: dudect
+        # A value that is not a finite number fails too: the bench printed NaN
+        # or inf because it measured nothing it could compare.
         run: |
           grep 'max t =' dudect-output.txt
-          grep -o 'max t = [+-][0-9.]*' dudect-output.txt \
-            | awk '{ t = $4 + 0; if (t < 0) t = -t; if (t > 5) bad = 1 } END { exit bad }'
+          awk '/max t =/ {
+                 t = $0; sub(/.*max t = /, "", t); sub(/,.*/, "", t)
+                 if (t !~ /^[+-][0-9]+[.][0-9]+$/ || t + 0 > 5 || t + 0 < -5) bad = 1
+               }
+               END { exit bad }' dudect-output.txt
       # The job is continue-on-error (workflow run stays green), so this fires
-      # on a |t| > 5 detection without gating anything — mirroring the
-      # issue-open path fuzz-long and mutants already use, so an advisory leak
-      # signal is not buried in a step annotation.
+      # on a |t| > 5 detection, or on a run without usable values, without
+      # gating anything — mirroring the issue-open path fuzz-long and mutants
+      # already use, so an advisory leak signal is not buried in a step
+      # annotation.
       - name: Open or update GitHub issue
         if: failure()
         working-directory: dudect
@@ -64,9 +70,11 @@ jobs:
             gh issue comment "$number" --body "Detected again in a later scheduled run: $run_url"$'\n\n'"$leaks"
           else
             body=$(cat <<EOF
-          The weekly dudect advisory run measured \`|t| > 5\` for at least one
-          bench, which is strong (but statistical — shared runners are noisy)
-          evidence of a data-dependent timing difference.
+          The weekly dudect advisory run failed. Either it measured
+          \`|t| > 5\` for at least one bench, which is strong (but statistical
+          — shared runners are noisy) evidence of a data-dependent timing
+          difference. Or a bench has no usable value: it printed NaN or inf, or
+          the run stopped before it.
 
           - Run: $run_url
 

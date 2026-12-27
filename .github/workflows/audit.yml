@@ -11,6 +11,9 @@ on:
   # publish.yml waits for this
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   audit:
     name: Audit dependencies

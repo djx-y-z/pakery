@@ -18,12 +18,17 @@ on:
   pull_request:
     branches: [main]
 
+# `summarize` opens the issue; the jobs that build and run code cannot.
 permissions:
   contents: read
-  issues: write
 
 env:
   CARGO_TERM_COLOR: always
+
+# Named, because it adds pipefail: the default is a plain `bash -e`.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   incremental:
@@ -95,10 +100,10 @@ jobs:
       # which reads each shard's `missed.txt` (uploaded `if: always()` below), so
       # a real survivor can never slip through whichever code cargo-mutants
       # returns. So swallow ONLY exit 3; propagate 0 (clean), 2 (survivors), and
-      # any build/infra error. NB GitHub runs `run:` under `bash -eo pipefail`,
-      # so capture with `|| code=$?` — a bare invocation would abort on exit 3
-      # before this logic runs. Robust to reshuffle: this shared step handles a
-      # timeout mutant landing in any shard.
+      # any build/infra error. The step runs under `bash -e`, so capture with
+      # `|| code=$?` — a bare invocation would abort on exit 3 before this
+      # logic runs. Robust to reshuffle: this shared step handles a timeout
+      # mutant landing in any shard.
       - name: Run mutants shard
         run: |
           code=0
@@ -125,6 +130,9 @@ jobs:
     if: github.event_name != 'pull_request' && always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       # MUST stay the first step: `actions/checkout` defaults to `clean: true`
       # (`git clean -ffdx` + `git reset --hard`), which deletes untracked
@@ -181,13 +189,16 @@ jobs:
           if len(shards) != 8:
               print(f"::warning::aggregated {len(shards)} shard outcome files, expected 8")
           PY
+      # From here on, not only after a success: a table that could not be
+      # printed must not hide the survivors.
       - name: Upload aggregated list
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: mutants-missed-all
           path: missed-all.txt
       - name: Open or update GitHub issue
-        if: steps.collect.outputs.count != '0'
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' && steps.collect.outputs.count != '0' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -221,7 +232,7 @@ jobs:
             gh issue create --title "$title" --body "$body"
           fi
       - name: Fail on survivors
-        if: steps.collect.outputs.count != '0'
+        if: ${{ !cancelled() && steps.collect.outcome == 'success' && steps.collect.outputs.count != '0' }}
         run: |
           echo "::error::${{ steps.collect.outputs.count }} surviving mutants (see mutants-missed-all artifact)"
           exit 1
