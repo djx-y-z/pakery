@@ -5,7 +5,8 @@ Thank you for considering contributing to pakery!
 ## Getting started
 
 1. Fork the repository and clone it locally
-2. Install Rust 1.88+ via [rustup](https://rustup.rs/)
+2. Install Rust 1.88+ via [rustup](https://rustup.rs/), and Python 3.11+ for the
+   scripts in `ci/`, which the hook below runs too
 3. Install the pre-commit hook:
 
 ```bash
@@ -28,7 +29,7 @@ cargo test --workspace --all-features
 
 ### Running checks locally
 
-Before submitting a PR, run the full CI suite locally:
+Before submitting a PR, run the main CI checks locally:
 
 ```bash
 # Build
@@ -64,7 +65,23 @@ python3 ci/check-docs.py
 # check, and deny.toml says why.
 cargo deny --all-features check advisories licenses sources
 cargo deny --all-features --exclude-unpublished check bans
+
+# The other checks in ci/ have break-tests of their own. Run them if you change
+# a script, what deny.toml excludes, or the Valgrind suppressions.
+python3 ci/test-check-graph-exclude.py
+python3 ci/check-graph-exclude.py
+python3 ci/test-check-ct-suppressions.py
+python3 ci/test-release.py
+
+# After a change to a dependency or a version: fuzz/ and dudect/ are workspaces
+# with lockfiles of their own, and CI fails if one of the three falls behind.
+for dir in . fuzz dudect; do
+  cargo metadata --format-version 1 --manifest-path "$dir/Cargo.toml" > /dev/null
+done
 ```
+
+What else CI runs (Valgrind, fuzzing, Miri, minimal versions, `no_std` and wasm
+builds) is in [SECURITY_TESTING.md](SECURITY_TESTING.md).
 
 ### Mutation testing (advisory)
 
@@ -93,12 +110,15 @@ code — document it in `.cargo/mutants.toml` `exclude_re` with a justification.
 | Crate | Description |
 |-------|-------------|
 | `pakery-core` | Shared cryptographic traits (`Hash`, `Kdf`, `Mac`, `CpaceGroup`, `DhGroup`, `Oprf`, `Ksf`) |
-| `pakery-cpace` | CPace balanced PAKE (draft-irtf-cfrg-cpace) |
+| `pakery-cpace` | CPace balanced PAKE (draft-irtf-cfrg-cpace-21) |
 | `pakery-opaque` | OPAQUE augmented PAKE (RFC 9807) |
 | `pakery-spake2` | SPAKE2 balanced PAKE (RFC 9382) |
 | `pakery-spake2plus` | SPAKE2+ augmented PAKE (RFC 9383) |
-| `pakery-crypto` | Concrete crypto implementations (Ristretto255, P-256) |
-| `pakery-tests` | Integration tests with RFC test vectors |
+| `pakery-crypto` | Concrete crypto implementations (Ristretto255, P-256), the RFC 9497 VOPRF and POPRF, ready-made suites |
+| `pakery-tests` | Integration tests: RFC vectors, property, negative, differential and constant-time tests (not published) |
+
+Outside the workspace: `fuzz/` (fuzz targets) and `dudect/` (timing benches) are
+workspaces of their own, and `ci/` holds the scripts CI runs.
 
 ### Key conventions
 
@@ -106,7 +126,9 @@ code — document it in `.cargo/mutants.toml` `exclude_re` with a justification.
 - All crates use `#![forbid(unsafe_code)]`
 - All public API changes must maintain `no_std` compatibility
 - Test against RFC test vectors where available
-- Commit messages: `feat(crate): description`, `fix(crate): description`
+- Commit messages: `type(scope): description`. The type is `feat`, `fix`,
+  `test`, `docs`, `ci`, `deps` or `release`; the scope is a crate without
+  `pakery-`, or a part such as `ct` or `audit`, and can be left out
 
 ### Writing about where a change came from
 
@@ -149,10 +171,50 @@ Those describe who is affected, which is the reader's own question.
 `main` takes changes only through a pull request, but **no status check is
 configured as required**: nothing on the server blocks a merge over a red
 run. That is deliberate rather than an oversight — repository admins bypass
-branch rules unconditionally, so a required check would not stop the account
-that actually merges — and it makes step 3 the real gate. Read the CI result
-before merging; it is advisory by configuration, and worth revisiting if
-outside contributors start merging.
+the ruleset that protects `main`, so a required check in it would not stop the
+account that actually merges — and it makes step 3 the real gate. Read the CI
+result before merging. Only the maintainer can merge, so this holds for pull
+requests from outside as well.
+
+If you work in a fork, CI waits until the maintainer has approved the run.
+
+Please sign your commits. A repository rule lets only signed ones into any
+branch, and GitHub applies it to the commits of a pull request even when they
+are to be squashed. An unsigned pull request can still go in, as a copy that the
+maintainer signs, with you as its author; GitHub then shows the pull request as
+closed, not as merged.
+
+### Reviewing a pull request from outside
+
+This is a cryptographic library, so read the whole diff before you approve its CI
+run or check the branch out. Building a checked-out branch runs code from it:
+build scripts, proc macros, tests, `.cargo/config.toml`. So can opening it in an
+editor or an AI tool, which read settings from the folder, `.claude/` for one.
+Read a new dependency or a changed lockfile as carefully as code. If a change is
+not meant to alter any result, compare the code before and after it on the same
+inputs.
+
+The author can push again at any time, so merge the commit you have read. Write
+the message of the merge yourself: the default one copies those of all commits.
+
+```bash
+gh pr merge <number> --squash --match-head-commit <commit> \
+  --subject "<type>(<scope>): <description> (#<number>)" --body-file <file>
+```
+
+GitHub refuses this if a commit of the pull request is unsigned. Then squash the
+commit you have read on top of `main` yourself, with its author's name and your
+signature:
+
+```bash
+git fetch origin main pull/<number>/head
+git switch -c <branch> origin/main
+git merge --squash <commit>
+git commit -S --author="$(git log -1 --format='%an <%ae>' <commit>)" -F <file>
+```
+
+Land it as you would a commit of your own, and close the pull request with a
+link to it.
 
 ## Releasing a new version
 
@@ -165,13 +227,19 @@ All version numbers are centralized in `Cargo.toml` at the workspace root:
 1. Update `[workspace.package] version` (the version of all crates)
 2. Update `[workspace.dependencies] pakery-core` version (the dependency version used by other crates)
 3. Update `[workspace.dependencies] pakery-*` versions for any other inter-crate dependencies
-4. For a **minor** bump (`0.x` → `0.y`), update the `pakery-* = "0.x"`
+4. Refresh the three lockfiles (the last command under "Running checks locally")
+5. For a **minor** bump (`0.x` → `0.y`), update the `pakery-* = "0.x"`
    install snippets in every `README.md`. Cargo treats `0.x` and `0.y` as
    incompatible, so a snippet left behind tells readers to install a release
    that no longer exists on the new line. The `docs-check` CI job fails the
    build if one is missed — including on the release tag itself.
-5. Update `CHANGELOG.md` with the new version and changes
-6. Commit, tag with `v<version>`, and push — the publish workflow handles the rest
+6. Update `CHANGELOG.md` with the new version and changes; its entry becomes the
+   text of the GitHub release
+7. Commit, get the commit onto `main`, and wait for its CI. The mutation tests,
+   the long fuzz run and dudect do not run on a push: start them by hand
+   (`gh workflow run Mutants --ref main`)
+8. Tag that commit with `v<version>` and push the tag — the publish workflow
+   handles the rest
 
 The `docs-check` job also fails if steps 2 and 3 leave a crate requiring the
 previous version of another.
