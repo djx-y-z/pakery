@@ -12,7 +12,7 @@ use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::oprf_common::{expand_message_xmd, finalize_hash, i2osp_2};
-use crate::ristretto255::scalar_from_canonical_secret;
+use crate::ristretto255::{mul, scalar_from_canonical_secret};
 
 // RFC 9497 Section 4.1 — ristretto255-SHA512, base mode (0x00).
 const HASH_TO_GROUP_DST: &[u8] = b"HashToGroup-OPRFV1-\x00-ristretto255-SHA512";
@@ -62,7 +62,7 @@ impl OprfClientState for Ristretto255OprfClientState {
         }
         let r_inv = Zeroizing::new(blind_scalar.invert());
 
-        let n = Zeroizing::new(*r_inv * z);
+        let n = Zeroizing::new(mul(&z, &r_inv));
         // `N` is the unblinded evaluation, which determines the output: it,
         // its compressed form and its encoding are wiped on drop, as on P-256.
         let compressed = Zeroizing::new(n.compress());
@@ -134,7 +134,7 @@ impl Oprf for Ristretto255Oprf {
 
         // `r` and the hashed password are wiped on every path out.
         let t = Zeroizing::new(hash_to_group(password)?);
-        let blinded = *r * *t;
+        let blinded = mul(&t, &r);
         let blind = r.to_bytes();
 
         let blinded_bytes = blinded.compress().to_bytes().to_vec();
@@ -173,7 +173,7 @@ impl Oprf for Ristretto255Oprf {
             }
         }
 
-        let evaluated = *sk * blinded;
+        let evaluated = mul(&blinded, &sk);
         let evaluated_bytes = evaluated.compress().to_bytes().to_vec();
         // ctgrind: the evaluated element is a wire message.
         pakery_core::ct::declassify(&evaluated_bytes);

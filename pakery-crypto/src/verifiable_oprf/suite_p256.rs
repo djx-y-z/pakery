@@ -57,7 +57,7 @@ impl VoprfGroup for P256 {
     }
 
     fn mul(p: &ProjectivePoint, k: &Scalar) -> ProjectivePoint {
-        *p * k
+        p * k
     }
 
     fn add(a: &ProjectivePoint, b: &ProjectivePoint) -> ProjectivePoint {

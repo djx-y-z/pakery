@@ -12,6 +12,8 @@ use pakery_core::PakeError;
 use rand_core::CryptoRng;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::oprf_p256::mul;
+
 /// DST for hash-to-curve in `from_uniform_bytes`.
 const HASH_TO_CURVE_DST: &[u8] = b"PAKE-P256-HashToCurve-v1";
 
@@ -26,7 +28,7 @@ impl CpaceGroup for P256Group {
 
     fn scalar_mul(&self, scalar: &Scalar) -> Self {
         Self {
-            point: self.point * scalar,
+            point: mul(&self.point, scalar),
         }
     }
 
@@ -161,7 +163,7 @@ impl CpaceGroup for P256Group {
 
     fn basepoint_mul(scalar: &Scalar) -> Self {
         Self {
-            point: ProjectivePoint::GENERATOR * scalar,
+            point: mul(&ProjectivePoint::GENERATOR, scalar),
         }
     }
 

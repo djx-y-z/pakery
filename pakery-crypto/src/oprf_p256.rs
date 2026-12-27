@@ -31,6 +31,15 @@ pub(crate) fn r_constant() -> Scalar {
     .expect("R constant is a valid P-256 scalar")
 }
 
+/// `k * p`, constant time.
+///
+/// Both operands are often secret, so they come in by reference. The operators
+/// also take them by value, and the copies such a call makes land where no code
+/// can wipe them.
+pub(crate) fn mul(p: &ProjectivePoint, k: &Scalar) -> ProjectivePoint {
+    p * k
+}
+
 /// Client state for the P-256 OPRF.
 ///
 /// The inner OPRF blinding scalar is zeroed on drop.
@@ -197,7 +206,7 @@ impl OprfClientState for P256OprfClientState {
         // `n` is the PRF value before hashing, so it is secret and goes through
         // the constant-time encoder. It is not the identity: `z` was rejected
         // above if it was, and `r_inv` inverts a nonzero scalar.
-        let n = Zeroizing::new(z * *r_inv);
+        let n = Zeroizing::new(mul(&z, &r_inv));
         let n_bytes = Zeroizing::new(encode_point_ct(&n));
         finalize_hash::<Sha256>(password, &*n_bytes)
     }
@@ -259,7 +268,7 @@ impl Oprf for P256Oprf {
 
         // `r` and the hashed password are wiped on every path out.
         let t = Zeroizing::new(hash_to_group(password)?);
-        let blinded = *t * *r;
+        let blinded = mul(&t, &r);
         // Copied in place rather than through a by-value array, and the
         // encoding wiped.
         let mut repr = r.to_repr();
@@ -294,7 +303,7 @@ impl Oprf for P256Oprf {
             }
         }
 
-        let evaluated = blinded * *sk;
+        let evaluated = mul(&blinded, &sk);
         let evaluated_bytes = point_to_bytes(&evaluated);
         // ctgrind: the evaluated element is a wire message.
         pakery_core::ct::declassify(&evaluated_bytes);

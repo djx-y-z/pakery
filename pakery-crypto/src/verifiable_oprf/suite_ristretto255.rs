@@ -127,7 +127,9 @@ impl VoprfGroup for Ristretto255 {
     }
 
     fn encode_element_unchecked(p: &RistrettoPoint) -> [u8; 32] {
-        p.compress().to_bytes()
+        // The point can be secret (the unblinded element): the compressed form
+        // is wiped; the returned array is the caller's.
+        Zeroizing::new(p.compress()).to_bytes()
     }
 
     /// RFC 9496 §4.3.1 `Decode`, which accepts only canonical encodings, then

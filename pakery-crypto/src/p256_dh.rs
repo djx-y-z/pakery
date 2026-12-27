@@ -8,7 +8,7 @@ use pakery_core::PakeError;
 use rand_core::CryptoRng;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::oprf_p256::{point_from_bytes, point_to_bytes, scalar_from_bytes, P256Oprf};
+use crate::oprf_p256::{mul, point_from_bytes, point_to_bytes, scalar_from_bytes, P256Oprf};
 
 /// P-256 Diffie-Hellman group (byte-level operations).
 ///
@@ -32,7 +32,7 @@ impl DhGroup for P256Dh {
         // the shared point are wiped on every path out.
         let scalar = Zeroizing::new(scalar_from_bytes(sk)?);
         let pk_point = point_from_bytes(pk)?;
-        let result = Zeroizing::new(pk_point * *scalar);
+        let result = Zeroizing::new(mul(&pk_point, &scalar));
 
         // ctgrind: the identity-rejection outcome is a public protocol abort.
         if pakery_core::ct::declassify_choice(result.ct_eq(&ProjectivePoint::IDENTITY)) {
@@ -57,7 +57,7 @@ impl DhGroup for P256Dh {
         pakery_core::ct::mark_secret(seed);
         let sk_bytes = P256Oprf::derive_key(seed, b"OPAQUE-DeriveDiffieHellmanKeyPair")?;
         let scalar = Zeroizing::new(scalar_from_bytes(&sk_bytes)?);
-        let pk = point_to_bytes(&(ProjectivePoint::GENERATOR * *scalar));
+        let pk = point_to_bytes(&mul(&ProjectivePoint::GENERATOR, &scalar));
         // ctgrind: the public key is public by definition.
         pakery_core::ct::declassify(&pk);
         Ok((sk_bytes, pk))
@@ -77,7 +77,7 @@ impl DhGroup for P256Dh {
 
     fn public_key_from_private(sk: &[u8]) -> Result<Vec<u8>, PakeError> {
         let scalar = Zeroizing::new(scalar_from_bytes(sk)?);
-        let pk = point_to_bytes(&(ProjectivePoint::GENERATOR * *scalar));
+        let pk = point_to_bytes(&mul(&ProjectivePoint::GENERATOR, &scalar));
         // ctgrind: the public key is public by definition.
         pakery_core::ct::declassify(&pk);
         Ok(pk)

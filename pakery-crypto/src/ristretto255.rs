@@ -21,7 +21,7 @@ impl CpaceGroup for Ristretto255Group {
 
     fn scalar_mul(&self, scalar: &Scalar) -> Self {
         Self {
-            point: self.point * scalar,
+            point: mul(&self.point, scalar),
         }
     }
 
@@ -83,7 +83,7 @@ impl CpaceGroup for Ristretto255Group {
 
     fn basepoint_mul(scalar: &Scalar) -> Self {
         Self {
-            point: scalar * RISTRETTO_BASEPOINT_POINT,
+            point: mul(&RISTRETTO_BASEPOINT_POINT, scalar),
         }
     }
 
@@ -102,6 +102,15 @@ impl CpaceGroup for Ristretto255Group {
         // The returned `Vec` is the caller's.
         scalar.as_bytes().to_vec()
     }
+}
+
+/// `k * p`, constant time.
+///
+/// Both operands are often secret, so they come in by reference. The operators
+/// also take them by value, and the copies such a call makes land where no code
+/// can wipe them.
+pub(crate) fn mul(p: &RistrettoPoint, k: &Scalar) -> RistrettoPoint {
+    p * k
 }
 
 /// Parse a canonical ristretto255 scalar from secret bytes, keeping it secret.
@@ -155,7 +164,7 @@ impl DhGroup for Ristretto255Dh {
             .ok_or(PakeError::InvalidInput("invalid public key point"))?;
 
         // The key and the shared point are wiped on every path out.
-        let result = Zeroizing::new(*scalar * pk_point);
+        let result = Zeroizing::new(mul(&pk_point, &scalar));
         // ctgrind: the identity-rejection outcome is a public protocol abort.
         if pakery_core::ct::declassify_choice(result.ct_eq(&RistrettoPoint::identity())) {
             return Err(PakeError::IdentityPoint);
@@ -185,7 +194,7 @@ impl DhGroup for Ristretto255Dh {
             PakeError::ProtocolError("invalid scalar from DeriveKeyPair"),
         )?);
 
-        let pk = (*scalar * RISTRETTO_BASEPOINT_POINT)
+        let pk = mul(&RISTRETTO_BASEPOINT_POINT, &scalar)
             .compress()
             .to_bytes()
             .to_vec();
@@ -215,7 +224,7 @@ impl DhGroup for Ristretto255Dh {
         let scalar = Zeroizing::new(
             scalar_from_canonical_secret(sk).ok_or(PakeError::InvalidInput("invalid scalar"))?,
         );
-        let pk = (*scalar * RISTRETTO_BASEPOINT_POINT)
+        let pk = mul(&RISTRETTO_BASEPOINT_POINT, &scalar)
             .compress()
             .to_bytes()
             .to_vec();

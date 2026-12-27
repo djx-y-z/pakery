@@ -504,21 +504,22 @@ impl<G: VoprfGroup> Drop for ServerCore<G> {
 
 impl<G: VoprfGroup> ServerCore<G> {
     /// `pkS = ScalarMultGen(skS)`; the caller guarantees `skS != 0`, so `pkS`
-    /// is not the identity.
-    fn from_nonzero(sk: G::Scalar) -> Self {
-        let point = G::mul_base(&sk);
+    /// is not the identity. The key comes in by reference, so the caller's copy
+    /// stays the caller's to wipe.
+    fn from_nonzero(sk: &G::Scalar) -> Self {
+        let point = G::mul_base(sk);
         let bytes = G::encode_element_unchecked(&point);
         // ctgrind: the public key is public.
         ct::declassify(bytes.as_ref());
         Self {
-            sk,
+            sk: *sk,
             pk: Elem { point, bytes },
         }
     }
 
     /// `GenerateKeyPair` (§3.2).
     pub(crate) fn generate(rng: &mut impl CryptoRng) -> Self {
-        Self::from_nonzero(G::random_scalar(rng))
+        Self::from_nonzero(&Zeroizing::new(G::random_scalar(rng)))
     }
 
     /// `DeriveKeyPair(seed, info)` (§3.2.1) under the mode's DST.
@@ -526,10 +527,13 @@ impl<G: VoprfGroup> ServerCore<G> {
         let dsts = mode.dsts::<G>();
         let info_len = length_prefix(info)?;
         for counter in 0u8..=255 {
-            let sk = G::hash_to_scalar(&[seed, &info_len, info, &[counter]], dsts.derive_key_pair);
+            let sk = Zeroizing::new(G::hash_to_scalar(
+                &[seed, &info_len, info, &[counter]],
+                dsts.derive_key_pair,
+            ));
             // ctgrind: a zero candidate only advances the counter — public.
             if !ct::declassify_choice(sk.ct_eq(&G::scalar_zero())) {
-                return Ok(Self::from_nonzero(sk));
+                return Ok(Self::from_nonzero(&sk));
             }
         }
         Err(VoprfError::DeriveKeyPair)
@@ -540,13 +544,14 @@ impl<G: VoprfGroup> ServerCore<G> {
     pub(crate) fn from_secret_key(bytes: &[u8]) -> Result<Self, VoprfError> {
         let bytes: &[u8; 32] = bytes.try_into().map_err(|_| VoprfError::Deserialize)?;
         let (sk, canonical) = G::decode_scalar(bytes);
+        let sk = Zeroizing::new(sk);
         let valid = canonical & !sk.ct_eq(&G::scalar_zero());
         // ctgrind: accepting or rejecting the key is a public decision; the
         // scalar itself stays secret (no laundered copy is parsed).
         if !ct::declassify_choice(valid) {
             return Err(VoprfError::Deserialize);
         }
-        Ok(Self::from_nonzero(sk))
+        Ok(Self::from_nonzero(&sk))
     }
 
     /// `SerializeScalar(skS)`.
