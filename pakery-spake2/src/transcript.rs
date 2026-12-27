@@ -27,13 +27,17 @@ pub struct Spake2Output {
 impl Spake2Output {
     /// Verify the peer's confirmation MAC in constant time.
     pub fn verify_peer_confirmation(&self, peer_mac: &[u8]) -> Result<(), Spake2Error> {
+        // A wiped output holds an empty MAC, which an empty message would
+        // match.
+        //
         // ctgrind: the verification outcome is a public accept/reject
         // decision; the comparison itself stays constant-time.
-        if pakery_core::ct::declassify_choice(self.expected_peer_mac.ct_eq(peer_mac)) {
-            Ok(())
-        } else {
-            Err(Spake2Error::ConfirmationFailed)
+        if self.expected_peer_mac.is_empty()
+            || !pakery_core::ct::declassify_choice(self.expected_peer_mac.ct_eq(peer_mac))
+        {
+            return Err(Spake2Error::ConfirmationFailed);
         }
+        Ok(())
     }
 
     /// Consume the output and yield the session key.
@@ -145,5 +149,21 @@ mod tests {
         assert!(output.expected_peer_mac.is_empty());
         // Skipped field is untouched (self-zeroizing on its own drop).
         assert_eq!(output.session_key.as_bytes(), &[0xAA; 32]);
+    }
+
+    /// An output wiped before its time must not take an empty message for the
+    /// peer's MAC.
+    #[test]
+    fn a_wiped_output_refuses_an_empty_mac() {
+        let mut output = Spake2Output {
+            session_key: SharedSecret::new(vec![0xAA; 32]),
+            confirmation_mac: vec![0xBB; 64],
+            expected_peer_mac: vec![0xCC; 64],
+        };
+        output.zeroize();
+        assert!(matches!(
+            output.verify_peer_confirmation(&[]),
+            Err(Spake2Error::ConfirmationFailed)
+        ));
     }
 }

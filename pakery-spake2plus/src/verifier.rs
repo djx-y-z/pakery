@@ -40,9 +40,13 @@ impl Drop for VerifierState {
 impl VerifierState {
     /// Finish the SPAKE2+ protocol by verifying the Prover's confirmation MAC.
     pub fn finish(mut self, confirm_p: &[u8]) -> Result<Spake2PlusOutput, Spake2PlusError> {
+        // A wiped state holds an empty MAC, which an empty message would match.
+        //
         // ctgrind: the verification outcome is a public accept/reject
         // decision; the comparison itself stays constant-time.
-        if !pakery_core::ct::declassify_choice(self.expected_confirm_p.ct_eq(confirm_p)) {
+        if self.expected_confirm_p.is_empty()
+            || !pakery_core::ct::declassify_choice(self.expected_confirm_p.ct_eq(confirm_p))
+        {
             return Err(Spake2PlusError::ConfirmationFailed);
         }
 
@@ -229,5 +233,20 @@ mod tests {
         state.zeroize();
         assert!(state.expected_confirm_p.is_empty());
         assert!(state.session_key.as_bytes().is_empty());
+    }
+
+    /// A state wiped before its time must not take an empty message for the
+    /// Prover's MAC and hand out an empty session key.
+    #[test]
+    fn a_wiped_state_refuses_an_empty_mac() {
+        let mut state = VerifierState {
+            expected_confirm_p: alloc::vec![0xAA; 64],
+            session_key: SharedSecret::new(alloc::vec![0xBB; 32]),
+        };
+        state.zeroize();
+        assert!(matches!(
+            state.finish(&[]),
+            Err(Spake2PlusError::ConfirmationFailed)
+        ));
     }
 }

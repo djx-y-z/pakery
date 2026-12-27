@@ -505,14 +505,17 @@ impl ServerLoginState {
     /// Verify the client's MAC and return the session key.
     pub fn finish(mut self, ke3: &KE3) -> Result<SharedSecret, OpaqueError> {
         use subtle::ConstantTimeEq;
+        // A wiped state holds an empty MAC, which an empty message would match.
+        //
         // ctgrind: the verification outcome is a public accept/reject
         // decision; the comparison itself stays constant-time.
-        if pakery_core::ct::declassify_choice(self.expected_client_mac.ct_eq(&ke3.client_mac)) {
-            let session_key = core::mem::take(&mut self.session_key);
-            Ok(SharedSecret::new(session_key))
-        } else {
-            Err(OpaqueError::ClientAuthenticationError)
+        if self.expected_client_mac.is_empty()
+            || !pakery_core::ct::declassify_choice(self.expected_client_mac.ct_eq(&ke3.client_mac))
+        {
+            return Err(OpaqueError::ClientAuthenticationError);
         }
+        let session_key = core::mem::take(&mut self.session_key);
+        Ok(SharedSecret::new(session_key))
     }
 }
 
@@ -550,5 +553,21 @@ mod tests {
         state.zeroize();
         assert!(state.expected_client_mac.is_empty());
         assert!(state.session_key.is_empty());
+    }
+
+    /// A state wiped before its time must not take an empty message for the
+    /// client's MAC and hand out an empty session key.
+    #[test]
+    fn a_wiped_server_state_refuses_an_empty_mac() {
+        let mut state = ServerLoginState {
+            expected_client_mac: vec![0xAA; 64],
+            session_key: vec![0xBB; 64],
+        };
+        state.zeroize();
+        let ke3 = KE3 { client_mac: vec![] };
+        assert!(matches!(
+            state.finish(&ke3),
+            Err(OpaqueError::ClientAuthenticationError)
+        ));
     }
 }
