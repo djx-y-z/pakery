@@ -533,34 +533,44 @@ def run(checker) -> list[str]:
                 failures.append(f"{label}: wrong error {err}")
         else:
             failures.append(f"{label}: NOT DETECTED")
-    # Exactly one executable is read (cargo's other files have a suffix), and
+    # The executable read is the one the log names, wherever cargo put it, and
     # what is found in it decides the exit status.
     with tempfile.TemporaryDirectory() as tmp:
-        deps = Path(tmp)
-        (deps / "ct_flows-0a.d").write_text("")
-        (deps / "refused.supp").write_text("{\n   entry-b\n   Memcheck:Cond\n   fun:map<*\n}\n")
-        saved = checker.SUPP
-        for names, data, supp, finding in (
-            ([], HARNESS, saved, "0 `ct_flows` executables in"),
-            (["ct_flows-0a"], b"\x7fELF\0", saved, "no symbol of crypto-bigint's `safegcd`"),
-            (["ct_flows-0a"], HARNESS, saved, None),
-            (["ct_flows-0a"], HARNESS, deps / "refused.supp", "a name the harness holds for an inversion"),
-            (["ct_flows-0a", "ct_flows-0b"], HARNESS, saved, "2 `ct_flows` executables in"),
+        root = Path(tmp)
+        old, new = "target/debug/deps/ct_flows-0a", "target/debug/build/pakery-tests/0b/out/ct_flows-0b"
+        for name, data in ((old, HARNESS), (new, HARNESS), ("target/ct_flows-0c", b"\x7fELF\0")):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        (root / "refused.supp").write_text("{\n   entry-b\n   Memcheck:Cond\n   fun:map<*\n}\n")
+        plain = "    Finished `dev` profile\n     Running tests/ct_flows.rs (%s)\n\nrunning 17 tests\n"
+        coloured = "\x1b[1m\x1b[92m     Running\x1b[0m tests/ct_flows.rs (%s)\n"
+        other = "     Running tests/other.rs (target/debug/deps/other-0d)\n"
+        saved = checker.SUPP, checker.REPO
+        for label, log, supp, finding in (
+            ("no log", None, saved[0], "no log at"),
+            ("a build that failed", other, saved[0], "names 0 `ct_flows` executables"),
+            ("two harnesses", plain % old + plain % new, saved[0], "names 2 `ct_flows` executables"),
+            ("a harness that is gone", plain % "target/debug/deps/ct_flows-0e", saved[0], "no file at"),
+            ("a stripped harness", plain % "target/ct_flows-0c", saved[0], "no symbol of crypto-bigint's `safegcd`"),
+            ("cargo's old folders", other + plain % old, saved[0], None),
+            ("cargo's new folders", plain % new, saved[0], None),
+            ("a coloured log", coloured % new, saved[0], None),
+            ("an absolute path", coloured % (root / new), saved[0], None),
+            ("a refused entry", plain % new, root / "refused.supp", "a name the harness holds for an inversion"),
         ):
-            for name in names:
-                (deps / name).write_bytes(data)
-            checker.SUPP = supp
+            path = root / "ct.log"
+            path.unlink(missing_ok=True)
+            if log is not None:
+                path.write_text(log)
+            checker.SUPP, checker.REPO = supp, root
             stderr = io.StringIO()
             try:
                 with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
-                    status = checker.main(["check-ct-suppressions.py", "--binary", tmp])
+                    status = checker.main(["check-ct-suppressions.py", "--binary", str(path)])
             finally:
-                checker.SUPP = saved
+                checker.SUPP, checker.REPO = saved
             if status != (finding is not None) or (finding or "") not in stderr.getvalue():
-                failures.append(
-                    f"--binary with {len(names)} executables and {supp.name}: "
-                    f"status {status}, {stderr.getvalue()!r}"
-                )
+                failures.append(f"--binary, {label}: status {status}, {stderr.getvalue()!r}")
     # A harness step that never ran leaves no log: a finding, not a traceback.
     stderr = io.StringIO()
     with contextlib.redirect_stderr(stderr):
@@ -622,7 +632,7 @@ def main(argv: list[str]) -> int:
         return 2
     failures = run(load(script))
     cases = len(LOG_CASES) + len(REGISTRY_CASES) + len(PARSE_CASES) + len(FORBIDDEN_CASES)
-    cases += len(BINARY_CASES) + 17
+    cases += len(BINARY_CASES) + 22
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
     if failures:

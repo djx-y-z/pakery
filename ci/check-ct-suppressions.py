@@ -31,16 +31,17 @@ With `--safegcd-names` it checks instead that its list of safegcd's
 functions is exactly the locked crypto-bigint's, so a version that adds one
 fails CT instead of leaving a stanza that names it unrefused.
 
-With `--binary` it checks the supp file against the harness that was built:
-no `fun:` frame may match a name the binary itself holds for a function of
-`safegcd` or of an inversion. The reference names the first form uses are a
-stand-in for these, and a pattern can be written around them.
+With `--binary` it checks the supp file against the harness that was run, the
+executable that the log of `cargo test` names: no `fun:` frame may match a name
+the binary itself holds for a function of `safegcd` or of an inversion. The
+reference names the first form uses are a stand-in for these, and a pattern can
+be written around them.
 
 Break-tested by ci/test-check-ct-suppressions.py.
 
 usage: check-ct-suppressions.py <debug|release> <valgrind log>
        check-ct-suppressions.py --safegcd-names
-       check-ct-suppressions.py --binary <target/debug/deps or target/release/deps>
+       check-ct-suppressions.py --binary <log of cargo test>
 """
 
 from __future__ import annotations
@@ -520,22 +521,34 @@ def check_binary(supp_text: str, binary: bytes) -> list[str]:
     return problems
 
 
-def binary_main(deps: Path) -> int:
-    # Cargo's test executable is the one `ct_flows-<hash>` without a suffix.
-    found = sorted(p for p in deps.glob("ct_flows-*") if "." not in p.name and p.is_file())
+# `cargo test` names each executable it runs, relative to where it was started.
+# Where it puts them is not a stable interface and changed in cargo 1.100.
+RUNNING = re.compile(r"^ *Running tests/ct_flows\.rs \((.+)\)$", re.MULTILINE)
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def binary_main(log: Path) -> int:
+    if not log.is_file():
+        print(f"FAIL: no log at {log}: the harness step did not run", file=sys.stderr)
+        return 1
+    found = RUNNING.findall(COLOUR.sub("", log.read_text(errors="replace")))
     if len(found) != 1:
-        print(f"FAIL: {len(found)} `ct_flows` executables in {deps}, not one", file=sys.stderr)
+        print(f"FAIL: {log} names {len(found)} `ct_flows` executables, not one", file=sys.stderr)
+        return 1
+    harness = REPO / found[0]
+    if not harness.is_file():
+        print(f"FAIL: no file at {harness}, the harness that {log} names", file=sys.stderr)
         return 1
     try:
-        problems = check_binary(SUPP.read_text(), found[0].read_bytes())
+        problems = check_binary(SUPP.read_text(), harness.read_bytes())
     except ValueError as err:
-        print(f"FAIL: {found[0]} {err}", file=sys.stderr)
+        print(f"FAIL: {harness} {err}", file=sys.stderr)
         return 1
     if problems:
         for problem in problems:
             print(f"FAIL: {problem}", file=sys.stderr)
         return 1
-    print(f"OK: no frame of valgrind-ct.supp matches an inversion's name in {found[0].name}.")
+    print(f"OK: no frame of valgrind-ct.supp matches an inversion's name in {harness.name}.")
     return 0
 
 
@@ -613,7 +626,7 @@ def main(argv: list[str]) -> int:
         print(
             f"usage: {argv[0]} <debug|release> <valgrind log>\n"
             f"       {argv[0]} --safegcd-names\n"
-            f"       {argv[0]} --binary <target/debug/deps or target/release/deps>",
+            f"       {argv[0]} --binary <log of cargo test>",
             file=sys.stderr,
         )
         return 2

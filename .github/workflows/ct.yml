@@ -98,4 +98,4 @@ jobs:
         # names, which a pattern can be written around. This matches it
         # against the names in the binary that just ran.
         if: ${{ !cancelled() }}
-        run: python3 ci/check-ct-suppressions.py --binary target/${{ matrix.profile }}/deps
+        run: python3 ci/check-ct-suppressions.py --binary "$RUNNER_TEMP/ct.log"
