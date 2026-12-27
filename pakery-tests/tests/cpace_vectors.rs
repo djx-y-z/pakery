@@ -9,10 +9,11 @@
 //! example CI input changed (from `o_cat`-ordered to plain
 //! `lv(A_initiator) || lv(B_responder)`), which changed every derived value.
 
+use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_core::encoding::{leb128_encode, lv_cat, o_cat, prepend_len};
 use pakery_cpace::generator::{calculate_generator, generator_string};
 use pakery_cpace::transcript::{derive_isk, derive_session_id, CpaceMode};
-use pakery_cpace::{CpaceInitiator, CpaceResponder};
+use pakery_cpace::{CpaceError, CpaceInitiator, CpaceResponder};
 
 use pakery_crypto::{Ristretto255Group, Sha512Hash};
 
@@ -742,51 +743,74 @@ fn test_deterministic_replay() {
     );
 }
 
-// --- Swapped messages produce different keys ---
+// --- Our own share sent back to us ---
 
+/// Whoever sends A its own share, associated data and confirmation tag back
+/// would pass the key confirmation of the draft's Section 10.4 without the
+/// password, so `finish` has to stop here.
 #[test]
-fn test_swapped_shares_produce_different_isk() {
-    let password = b"password";
-    let ci = b"ci";
-    let sid = b"sid";
-    let ad_a = b"initiator";
-    let ad_b = b"responder";
+fn test_own_share_is_refused() {
     let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-
-    // Normal handshake
-    let (ya_bytes, state_a) =
-        CpaceInitiator::<CpaceRistretto255Sha512>::start(password, ci, sid, ad_a, &mut rng)
-            .unwrap();
-    let (yb_bytes, output_b) = CpaceResponder::<CpaceRistretto255Sha512>::respond(
-        &ya_bytes,
-        password,
-        ci,
-        sid,
-        ad_a,
-        ad_b,
-        CpaceMode::InitiatorResponder,
-        &mut rng,
-    )
-    .unwrap();
-    let output_a = state_a
-        .finish(&yb_bytes, ad_b, CpaceMode::InitiatorResponder)
+    for mode in [CpaceMode::InitiatorResponder, CpaceMode::Symmetric] {
+        let (ya_bytes, state) = CpaceInitiator::<CpaceRistretto255Sha512>::start(
+            b"password",
+            b"ci",
+            b"sid",
+            b"ad",
+            &mut rng,
+        )
         .unwrap();
-    assert_eq!(output_a.isk.as_bytes(), output_b.isk.as_bytes());
+        assert!(matches!(
+            state.finish(&ya_bytes, b"ad", mode),
+            Err(CpaceError::InvalidPoint)
+        ));
+    }
+}
 
-    // Swapped: initiator sends Ya but receives its own Ya back instead of Yb
-    let (ya_bytes2, state_a2) =
-        CpaceInitiator::<CpaceRistretto255Sha512>::start(password, ci, sid, ad_a, &mut rng)
-            .unwrap();
-    let output_a2 = state_a2
-        .finish(&ya_bytes2, ad_b, CpaceMode::InitiatorResponder)
-        .unwrap();
+// --- A hash that returns more or less than the group needs ---
 
-    // Reflected message should produce a different ISK (protocol is not vulnerable to reflection)
-    // Note: In IR mode, K = ya * Ya which is ya^2 * G — different from normal K = ya * Yb.
-    // The ISK is still derived correctly but doesn't match the responder's ISK.
-    assert_ne!(
-        output_a.isk.as_bytes(),
-        output_a2.isk.as_bytes(),
-        "reflected share must produce different ISK"
-    );
+/// SHA-512 that says it returns 128 bytes and returns `LEN`: its own 64, cut or
+/// filled up.
+#[derive(Clone)]
+struct ResizedHash<const LEN: usize>(Sha512Hash);
+
+impl<const LEN: usize> Hash for ResizedHash<LEN> {
+    const OUTPUT_SIZE: usize = 128;
+    fn new() -> Self {
+        Self(Sha512Hash::new())
+    }
+    fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+    fn finalize(self) -> Vec<u8> {
+        let mut out = self.0.finalize();
+        out.resize(LEN, 0xAA);
+        out
+    }
+}
+
+struct ResizedHashSuite<const LEN: usize>;
+
+impl<const LEN: usize> pakery_cpace::CpaceCiphersuite for ResizedHashSuite<LEN> {
+    type Group = Ristretto255Group;
+    type Hash = ResizedHash<LEN>;
+    const DSI: &'static [u8] = <CpaceRistretto255Sha512 as pakery_cpace::CpaceCiphersuite>::DSI;
+    const HASH_BLOCK_SIZE: usize = 128;
+    const FIELD_SIZE_BYTES: usize = 32;
+}
+
+/// The draft hashes the generator string to `2 * field_size_bytes` bytes
+/// (Section 8.3), so a suite whose hash returns more has to get the generator
+/// that the first 64 bytes give.
+#[test]
+fn test_longer_hash_is_cut_to_the_length_of_the_draft() {
+    let expected = calculate_generator::<CpaceRistretto255Sha512>(b"password", b"ci", b"sid");
+    let long = calculate_generator::<ResizedHashSuite<128>>(b"password", b"ci", b"sid");
+    assert_eq!(long.unwrap().to_bytes(), expected.unwrap().to_bytes());
+}
+
+/// A hash that returns less than it says is an error, not a panic.
+#[test]
+fn test_hash_shorter_than_it_says_is_refused() {
+    assert!(calculate_generator::<ResizedHashSuite<63>>(b"password", b"ci", b"sid").is_err());
 }

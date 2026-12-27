@@ -74,6 +74,13 @@ impl<C: CpaceCiphersuite> InitiatorState<C> {
     /// Finish the CPace protocol by processing the responder's share.
     ///
     /// Returns the protocol output containing the ISK and session ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `responder_share` is not a valid group element, if it or the
+    /// shared point is the identity, or if it is this party's own share. A
+    /// wrong password is **not** an error: the two sides get different keys
+    /// (see the crate's README).
     pub fn finish(
         self,
         responder_share: &[u8],
@@ -86,6 +93,18 @@ impl<C: CpaceCiphersuite> InitiatorState<C> {
         // Check Yb != identity
         if yb.is_identity() {
             return Err(CpaceError::IdentityPoint);
+        }
+
+        // Check Yb != Ya, which draft 21 does not ask for. An attacker who
+        // sends A its own share, associated data and confirmation tag back
+        // would pass the key confirmation of Section 10.4 without the password;
+        // cfrg/draft-irtf-cfrg-cpace#21 describes the same attack. Of what the
+        // draft has against looped messages (Section 10.1.2), only a check of
+        // the associated data received would stop it; names in CI and fixed
+        // roles do not. The points are compared, not the bytes received: P-256
+        // has two encodings.
+        if yb.to_bytes() == self.ya_bytes {
+            return Err(CpaceError::InvalidPoint);
         }
 
         // K = ya * Yb

@@ -15,7 +15,7 @@
 
 use pakery_core::crypto::CpaceGroup;
 use pakery_cpace::transcript::CpaceMode;
-use pakery_cpace::{CpaceInitiator, CpaceResponder};
+use pakery_cpace::{CpaceError, CpaceInitiator, CpaceResponder};
 use pakery_crypto::{P256Group, Sha512Hash};
 
 /// CPace ciphersuite: P-256 + SHA-512.
@@ -360,5 +360,35 @@ fn test_invalid_points_abort_protocol() {
             .is_err(),
             "responder must abort on {name}"
         );
+    }
+}
+
+// --- Our own share sent back to us ---
+
+/// SEC1 has two encodings for a P-256 point and the decoder takes both, so our
+/// own share has to be recognized in the compressed one as well.
+#[test]
+fn test_own_share_is_refused_in_both_encodings() {
+    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+    for mode in [CpaceMode::InitiatorResponder, CpaceMode::Symmetric] {
+        for compressed in [false, true] {
+            let (mut share, state) = CpaceInitiator::<CpaceP256Sha512>::start(
+                b"password",
+                b"ci",
+                b"sid",
+                b"ad",
+                &mut rng,
+            )
+            .unwrap();
+            if compressed {
+                share[0] = 0x02 | (share[64] & 1);
+                share.truncate(33);
+            }
+            assert!(P256Group::from_bytes(&share).is_ok());
+            assert!(matches!(
+                state.finish(&share, b"ad", mode),
+                Err(CpaceError::InvalidPoint)
+            ));
+        }
     }
 }

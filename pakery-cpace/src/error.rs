@@ -5,7 +5,8 @@ use core::fmt;
 /// Errors that can occur during CPace protocol execution.
 #[derive(Debug)]
 pub enum CpaceError {
-    /// A received point could not be decoded as a valid group element.
+    /// A received point could not be decoded as a valid group element, or is
+    /// the share this party sent.
     InvalidPoint,
     /// A computed or received point is the group identity element.
     IdentityPoint,
@@ -14,7 +15,9 @@ pub enum CpaceError {
 impl fmt::Display for CpaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CpaceError::InvalidPoint => write!(f, "invalid point encoding"),
+            CpaceError::InvalidPoint => {
+                write!(f, "invalid point encoding, or this party's own share")
+            }
             CpaceError::IdentityPoint => write!(f, "identity point encountered"),
         }
     }
@@ -59,7 +62,7 @@ mod tests {
     fn display_output_per_variant() {
         assert_eq!(
             CpaceError::InvalidPoint.to_string(),
-            "invalid point encoding"
+            "invalid point encoding, or this party's own share"
         );
         assert_eq!(
             CpaceError::IdentityPoint.to_string(),

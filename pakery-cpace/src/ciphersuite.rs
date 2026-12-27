@@ -6,9 +6,10 @@ use pakery_core::crypto::{CpaceGroup, Hash};
 ///
 /// # Hash output size requirement
 ///
-/// `Hash::OUTPUT_SIZE` must be at least `2 * FIELD_SIZE_BYTES` so that
-/// `from_uniform_bytes` receives enough entropy. This is enforced at
-/// compile time in [`calculate_generator`](crate::generator::calculate_generator).
+/// `Hash::OUTPUT_SIZE` must be at least `2 * FIELD_SIZE_BYTES`, the number of
+/// bytes `from_uniform_bytes` is given; what a longer digest has beyond them is
+/// not used. This is enforced at compile time in
+/// [`calculate_generator`](crate::generator::calculate_generator).
 pub trait CpaceCiphersuite: Sized + 'static {
     /// The prime-order group used for the protocol.
     type Group: CpaceGroup;

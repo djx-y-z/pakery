@@ -52,7 +52,15 @@ pub fn calculate_generator<C: CpaceCiphersuite>(
     // Both hold the password or a value that allows guessing it offline.
     let gen_str = Zeroizing::new(generator_string::<C>(password, ci, sid));
     let hash_output = Zeroizing::new(C::Hash::digest(&gen_str));
-    let g = C::Group::from_uniform_bytes(&hash_output)?;
+    // The draft hashes to exactly this length (Section 8.3), so a longer
+    // digest is cut to it.
+    let uniform =
+        hash_output
+            .get(..2 * C::FIELD_SIZE_BYTES)
+            .ok_or(pakery_core::PakeError::InvalidInput(
+                "hash is shorter than its OUTPUT_SIZE",
+            ))?;
+    let g = C::Group::from_uniform_bytes(uniform)?;
     if g.is_identity() {
         return Err(pakery_core::PakeError::IdentityPoint);
     }
