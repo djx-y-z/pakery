@@ -23,7 +23,8 @@ pub fn leb128_encode(mut value: usize) -> Vec<u8> {
 
 /// Prepend the LEB128-encoded length of `data` to `data`.
 ///
-/// Returns `len(data) || data` where `len()` uses unsigned LEB128.
+/// Returns `len(data) || data` where `len()` uses unsigned LEB128. The result
+/// holds a copy of `data`, so a caller that passes a secret wipes it.
 pub fn prepend_len(data: &[u8]) -> Vec<u8> {
     let mut result = leb128_encode(data.len());
     result.extend_from_slice(data);
@@ -31,6 +32,9 @@ pub fn prepend_len(data: &[u8]) -> Vec<u8> {
 }
 
 /// Length-value concatenation: concatenate `prepend_len(arg)` for each argument.
+///
+/// The result holds a copy of every argument, so a caller that passes a secret
+/// wipes it.
 pub fn lv_cat(args: &[&[u8]]) -> Vec<u8> {
     // An argument can be secret (CPace's password and K). Built in place, in a
     // buffer that never grows: no temporary and no outgrown allocation is freed
@@ -42,6 +46,7 @@ pub fn lv_cat(args: &[&[u8]]) -> Vec<u8> {
         result.extend_from_slice(&leb128_encode(arg.len()));
         result.extend_from_slice(arg);
     }
+    debug_assert!(result.len() <= capacity, "lv_cat outgrew its buffer");
     result
 }
 
@@ -119,6 +124,17 @@ mod tests {
             0x03, 0x36, 0x37, 0x38, // prepend_len("678")
         ];
         assert_eq!(result, expected);
+    }
+
+    /// `lv_cat` allocates once and never grows: a buffer it outgrew would be
+    /// freed with a copy of a secret argument. Its `debug_assert!` checks that
+    /// on every call, and empty arguments are the tight case: each still takes
+    /// a byte, which only the fixed allowance for the length pays for.
+    #[test]
+    fn test_lv_cat_empty_arguments_fit_the_buffer() {
+        assert_eq!(lv_cat(&[]), Vec::<u8>::new());
+        assert_eq!(lv_cat(&[b""]), vec![0x00]);
+        assert_eq!(lv_cat(&[b"", b"", b""]), vec![0x00, 0x00, 0x00]);
     }
 
     #[test]

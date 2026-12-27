@@ -22,6 +22,7 @@ use crate::ciphersuite::CpaceCiphersuite;
 /// Build the generator string per the CPace specification.
 ///
 /// Returns the concatenation `lv_cat(DSI, PRS, zero_bytes(len_zpad), CI, sid)`.
+/// It contains the password, so the caller wipes it.
 pub fn generator_string<C: CpaceCiphersuite>(password: &[u8], ci: &[u8], sid: &[u8]) -> Vec<u8> {
     let s_in_bytes = C::HASH_BLOCK_SIZE;
     let prepend_len_dsi_len = prepend_len(C::DSI).len();
