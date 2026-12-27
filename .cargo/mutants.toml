@@ -93,8 +93,8 @@ exclude_re = [
     # "runner has received a shutdown signal") *before* cargo-mutants' ~360 s
     # wall-clock timeout can fire — so the kill is real but unrecordable without
     # a per-process memory sandbox, which the CI runner does not provide. This
-    # was the true cause of the shard-0 failures (see SECURITY_FOLLOWUPS.md
-    # follow-up 2), not `-j 2` concurrency. The sibling `>>= with <<=` mutant on
+    # was the true cause of the shard-0 failures of July 2026, not `-j 2`
+    # concurrency. The sibling `>>= with <<=` mutant on
     # the same loop stays IN scope: left-shifting drains `value` to 0 within
     # ~10 iterations, so it terminates with wrong output and is caught normally.
     "encoding\\.rs.*replace == with != in leb128_encode",
@@ -113,7 +113,7 @@ exclude_re = [
     # is that same identity and zero. curve25519-dalek's `RistrettoPoint`
     # returns `RistrettoPoint::identity()` and its `Scalar` `Scalar::ZERO`,
     # primeorder's `ProjectivePoint` returns `Self::IDENTITY`, and p256's
-    # `Scalar` derives `Default` over a zero `U256` — read in dalek 5.0.0,
+    # `Scalar` derives `Default` over a zero `U256` — read in dalek 5.1.0,
     # primeorder 0.14.0 and p256 0.14.0 (first-run survivors, 2026-10-14).
     # A dependency bump could change that, so the test
     # `curve_defaults_are_the_identity_and_zero` in each suite file asserts it

@@ -130,7 +130,7 @@ impl Oprf for Ristretto255Oprf {
 
         // Generate non-zero random scalar by sampling 64 wide bytes and
         // reducing mod the group order. Avoids
-        // `Scalar::random` from curve25519-dalek 5.0, which is not even
+        // `Scalar::random` from curve25519-dalek 5, which is not even
         // compiled here: it is `#[cfg(feature = "rand_core")]`, and that
         // feature is off since we dropped dalek's `group`.
         let r = Zeroizing::new(loop {

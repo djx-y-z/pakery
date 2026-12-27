@@ -64,11 +64,13 @@ hmac = "0.13"
 # pakery-crypto's `ksf` allocates the `m`-KiB block array itself and wipes
 # it. That module stops compiling if the feature is dropped from this line.
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
-# argon2 hashes with blake2 but does not pass `zeroize` on to it, so the
+# argon2 0.6.0 hashes with blake2 but does not pass `zeroize` on to it, so the
 # BLAKE2b states it hashes with, H0's among them, would drop unwiped.
 # pakery-crypto depends on blake2 only to turn the feature on, behind its own
 # `argon2` feature, and its `ksf` module stops compiling if the feature is
 # dropped from this line. A second blake2 version, which would not carry the
-# feature to argon2's, fails audit.yml's duplicate-versions check.
+# feature to argon2's, fails audit.yml's duplicate-versions check. argon2
+# passes the feature on since RustCrypto/password-hashes#932, which no release
+# has yet: the first one that does makes this dependency unnecessary.
 blake2 = { version = "0.11", default-features = false, features = ["zeroize"] }
 p256 = { version = "0.14", default-features = false, features = ["arithmetic", "group-digest"] }

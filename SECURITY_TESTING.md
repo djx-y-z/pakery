@@ -8,7 +8,10 @@ hardening plan (compiled 2026-07-05 from a survey of rustls, opaque-ke,
 curve25519-dalek, RustCrypto, graviola, orion, snow, and aws-lc); all of that
 work has landed, and the file is kept for its architecture overview and its
 record of *why* each choice was made — which the CI workflows and configs
-point back to.
+point back to. Comments in the code still name the plan's items by number, as
+in "roadmap item 7": 1 property-based tests, 2 negative vectors, 3 fuzzing on
+every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
+6 constant-time verification, 7 hygiene, 8 mutation testing.
 
 ## Baseline (predates the layers below)
 
@@ -443,12 +446,8 @@ mechanical fix worth what it would cost.
 
 ---
 
-## Watch list (tracked elsewhere)
+## Watch list
 
-- MSRV 1.85 bump + dep group (dalek 5 / argon2 0.6 / p256 0.14 / digest 0.11
-  wave) — DONE; see CHANGELOG. `rand_core` 0.10 followed in 0.4.0, removing the
-  `os_rng` feature from six published crates and putting the whole tree on one
-  rand_core.
 - LLVM constant-time intrinsics and Rust secret-types RFC 2859 — nothing usable
   from stable Rust yet.
 - Re-verify tool versions periodically (this document's survey is from

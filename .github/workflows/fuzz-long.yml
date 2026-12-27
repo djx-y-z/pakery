@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       max_total_time:
-        description: Seconds of fuzzing per target (roadmap range 600-1800)
+        description: Seconds of fuzzing per target (each job ends after 75 minutes)
         required: false
         default: '1800'
 

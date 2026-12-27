@@ -7,7 +7,8 @@ classes and Welch's t-test over runtime distributions).
 
 This directory is a standalone cargo workspace, deliberately excluded from
 the root one: dudect-bencher 0.7 pulls a clap 2-era dependency tree that
-would otherwise burden the MSRV, minimal-versions, and audit CI jobs.
+would otherwise burden the MSRV and minimal-versions CI jobs. `cargo audit`
+reads its lockfile all the same.
 
 ## Benches
 

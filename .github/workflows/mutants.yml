@@ -88,8 +88,8 @@ jobs:
           tool: cargo-mutants
       # `-j 2` is fine: the earlier shard-0 host reclaims (exit 143) were a single
       # OOM mutant (`encoding.rs` leb128_encode), now excluded in
-      # .cargo/mutants.toml — not a `-j 2` concurrency problem. See
-      # SECURITY_FOLLOWUPS.md follow-up 2 for the full arc.
+      # .cargo/mutants.toml — not a `-j 2` concurrency problem. The comment on
+      # that exclusion has the measurements.
       #
       # Exit-code handling: cargo-mutants exits 3 when a mutant TIMES OUT. A
       # timeout is a KILL, not a survivor — the rejection-sampling loops (e.g.

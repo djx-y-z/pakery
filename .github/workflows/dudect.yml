@@ -18,8 +18,8 @@ on:
   workflow_dispatch:
 
 # `issues: write` lets the failure step open/update a leak-report issue; the
-# job stays non-blocking (continue-on-error below), matching item 7's advisory
-# design, but a real |t| > 5 detection is now surfaced instead of buried.
+# job stays non-blocking (continue-on-error below), advisory by design, but a
+# real |t| > 5 detection is surfaced instead of buried.
 permissions:
   contents: read
   issues: write
