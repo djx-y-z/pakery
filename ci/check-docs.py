@@ -11,7 +11,8 @@ actually shipped:
             rename in 0.2.0, undocumented in all seven READMEs until 0.3.0.
 
   versions  Version requirements in ```toml install snippets, and the stated
-            MSRV, vs `[workspace.package]`.
+            MSRV, vs `[workspace.package]`. Also what the workspace crates
+            require of each other, and the toolchain of ci.yml's MSRV job.
             Regression it would have caught: install snippets pinned to
             `pakery-* = "0.1"` while the workspace shipped 0.2.x / 0.3.0.
 
@@ -34,9 +35,10 @@ actually shipped:
 
 Each check is exercised by a break-test in ci/test-check-docs.py, which
 builds a fixture repository per known failure shape and asserts this script
-reports it. Run that after changing anything here: two of these checks have
-failed *open* in the past, printing "all claims verified" because a parse bug
-had stopped them from looking.
+reports it. Run that after changing anything here: several of these checks
+have failed *open* in the past, printing "all claims verified" because a parse
+bug had stopped them from looking. That is why a snippet is parsed with
+tomllib, and why one that cannot be read is a finding rather than skipped.
 
 Usage:  python3 ci/check-docs.py [--only features,versions,docsrs,examples] [-v]
 Exit code 0 = all checks pass, 1 = at least one finding.
@@ -45,6 +47,7 @@ Exit code 0 = all checks pass, 1 = at least one finding.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -87,15 +90,21 @@ def fail(where: str, msg: str) -> None:
 # Markdown helpers
 # --------------------------------------------------------------------------
 
-# CommonMark: a fence is three or more backticks, optionally indented by up
-# to three spaces, and its info string runs to end of line. Matching a
+# CommonMark: a fence is three or more backticks or tildes, optionally indented
+# by up to three spaces, and its info string runs to end of line. Matching a
 # narrower character class used to leave ```rust ignore unrecognised as an
 # *opening* fence — spaces separate info-string words as legitimately as
 # commas, and rustdoc treats the two forms alike — while its closing fence
 # still matched. Parity inverted and every block after it became invisible,
 # so the checker went quiet and reported success. This parse must stay
 # permissive: anything it fails to recognise, it fails to check.
-FENCE_RE = re.compile(r"^ {0,3}(`{3,})([^`]*)$")
+FENCE_RE = re.compile(r"^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$")
+
+
+def fence(line: str) -> tuple[str, str] | None:
+    """(marker, info string) if `line` opens or closes a fenced block."""
+    m = FENCE_RE.match(line)
+    return m and (m.group(1) or m.group(3), m.group(2) or m.group(4) or "")
 
 
 def fenced_blocks(text: str) -> list[tuple[str, list[str], int, str]]:
@@ -109,19 +118,20 @@ def fenced_blocks(text: str) -> list[tuple[str, list[str], int, str]]:
     lines = text.splitlines()
     i = 0
     while i < len(lines):
-        m = FENCE_RE.match(lines[i])
-        if not m:
+        opening = fence(lines[i])
+        if not opening:
             i += 1
             continue
-        ticks, info = m.group(1), m.group(2)
+        marker, info = opening
         tokens = [t for t in re.split(r"[,\s]+", info.strip()) if t]
         start = i + 1
         body: list[str] = []
         i += 1
         while i < len(lines):
-            c = FENCE_RE.match(lines[i])
-            # A closing fence is at least as long and carries no info string.
-            if c and len(c.group(1)) >= len(ticks) and not c.group(2).strip():
+            closing = fence(lines[i])
+            # A closing fence is made of the same character, is at least as
+            # long, and carries no info string.
+            if closing and closing[0].startswith(marker) and not closing[1].strip():
                 break
             body.append(lines[i])
             i += 1
@@ -247,27 +257,68 @@ def check_features() -> None:
 # Check 2: version requirements and MSRV
 # --------------------------------------------------------------------------
 
-DEP_LINE_RE = re.compile(r'^\s*(pakery-[a-z0-9]+)\s*=\s*(.+?)\s*$')
-VERSION_IN_RE = re.compile(r'version\s*=\s*"([^"]+)"')
-BARE_VERSION_RE = re.compile(r'^"([^"]+)"$')
+REQ_RE = re.compile(r"\^?\s*([0-9]+(?:\.[0-9]+){0,2})")
+MSRV_JOB_RE = re.compile(r'^  msrv:\n(?:(?:    .*)?\n)*?\s+toolchain: "([^"]+)"', re.M)
 
 
 def semver_req_matches(req: str, version: str) -> bool:
-    """Caret semantics for 0.x: `0.3` matches 0.3.z only."""
-    req = req.lstrip("^").strip()
-    rp = req.split(".")
-    vp = version.split(".")
-    if rp[0] != vp[0]:
-        return False
-    if rp[0] == "0":
-        # 0.x: minor must match exactly.
-        return len(rp) < 2 or rp[1] == vp[1]
-    return True
+    """Caret semantics for 0.x: `0.3` matches 0.3.z only. `req` is one that
+    `REQ_RE` reads."""
+    rp = [int(n) for n in REQ_RE.fullmatch(req.strip()).group(1).split(".")]
+    vp = [int(n) for n in version.split(".")]
+    # The part that has to be equal: the major, and for 0.x the minor too.
+    fixed = 2 if rp[0] == 0 else 1
+    return rp[:fixed] == vp[: len(rp[:fixed])] and rp <= vp
+
+
+def package_name(key: str, spec: object) -> str:
+    """The crate a dependency line stands for; the key may be another name."""
+    return spec.get("package", key) if isinstance(spec, dict) else key
+
+
+def pakery_dependencies(table: dict) -> list[tuple[str, object]]:
+    """Every pakery crate that a parsed manifest, or a fragment of one, names as
+    a dependency, in whatever table it does so."""
+    found = []
+    for key, spec in table.items():
+        name = package_name(key, spec)
+        if isinstance(name, str) and name.startswith("pakery-"):
+            found.append((name, spec))
+        elif isinstance(spec, dict):
+            found += pakery_dependencies(spec)
+    return found
+
+
+def check_workspace_versions(version: str) -> None:
+    """The crates share one version, so each has to require the others in
+    that version. Bumping `[workspace.package]` alone still builds, but the
+    published crates would then accept the previous release of each other,
+    without its fixes."""
+    with (REPO / "Cargo.toml").open("rb") as fh:
+        deps = tomllib.load(fh)["workspace"].get("dependencies", {})
+    for name, spec in deps.items():
+        if name.startswith("pakery-") and spec.get("version") != version:
+            fail(
+                "Cargo.toml",
+                f"[workspace.dependencies] requires `{name}` "
+                f"{spec.get('version')}, the workspace version is {version}",
+            )
 
 
 def check_versions() -> None:
     meta = workspace_meta()
     version, msrv = meta["version"], meta["rust-version"]
+    check_workspace_versions(version)
+
+    ci = REPO / ".github" / "workflows" / "ci.yml"
+    if ci.exists():
+        m = MSRV_JOB_RE.search(ci.read_text())
+        if not m or m.group(1) != msrv:
+            fail(
+                ".github/workflows/ci.yml",
+                f"the msrv job runs on {m.group(1) if m else 'no toolchain this script can find'}, "
+                f"manifests declare rust-version = {msrv}",
+            )
 
     for md in sorted(REPO.rglob("*.md")):
         # CHANGELOG.md is a historical record: its older entries legitimately
@@ -281,18 +332,28 @@ def check_versions() -> None:
         for lang, _flags, start, body in fenced_blocks(text):
             if lang != "toml":
                 continue
-            for off, line in enumerate(body.splitlines(), 1):
-                m = DEP_LINE_RE.match(line)
-                if not m:
-                    continue
-                name, rhs = m.group(1), m.group(2)
-                vm = BARE_VERSION_RE.match(rhs) or VERSION_IN_RE.search(rhs)
-                if not vm:
-                    continue
-                req = vm.group(1)
-                if not semver_req_matches(req, version):
+            try:
+                snippet = tomllib.loads(body)
+            except tomllib.TOMLDecodeError as err:
+                fail(f"{rel}:{start}", f"this ```toml block does not parse: {err}")
+                continue
+            # A `[patch]` entry needs no version, but may not have a stale one.
+            patched = pakery_dependencies(snippet.pop("patch", {}))
+            patched = [(n, s) for n, s in patched if isinstance(s, str) or "version" in s]
+            for name, spec in pakery_dependencies(snippet) + patched:
+                req = spec.get("version") if isinstance(spec, dict) else spec
+                if not isinstance(req, str):
+                    fail(f"{rel}:{start}", f"install snippet gives `{name}` no version")
+                elif not REQ_RE.fullmatch(req.strip()):
                     fail(
-                        f"{rel}:{start + off}",
+                        f"{rel}:{start}",
+                        f"install snippet requires `{name} = \"{req}\"`, which "
+                        f"is not a plain version: any other operator accepts "
+                        f"releases it should not, or refuses fixes",
+                    )
+                elif not semver_req_matches(req, version):
+                    fail(
+                        f"{rel}:{start}",
                         f"install snippet requires `{name} = \"{req}\"`, which "
                         f"does not accept the current workspace version "
                         f"{version} (for 0.x, cargo treats 0.a and 0.b as "
@@ -324,30 +385,28 @@ def check_versions() -> None:
 # --------------------------------------------------------------------------
 
 MAIN_FN_RE = re.compile(r"^\s*(pub\s+)?(async\s+)?fn\s+main\s*\(", re.M)
-PATH_REWRITE_TABLE_RE = re.compile(r"^\s*(pakery-[a-z0-9]+)\s*=\s*\{(.*)\}\s*$")
-PATH_REWRITE_BARE_RE = re.compile(r'^\s*(pakery-[a-z0-9]+)\s*=\s*("[^"]+")\s*$')
 
 
 def redirect_to_checkout(dep_block: str) -> str:
-    """Add `path = ...` to every pakery-* dependency, keeping its version req.
+    """The block's `[dependencies]`, with `path = ...` added to every pakery-*
+    one, keeping its version req.
 
     Keeping the declared version means cargo still refuses a stale
     requirement (`^0.1` against a local 0.3.0), so this check subsumes the
-    stale-snippet regression as well as the compile regression.
+    stale-snippet regression as well as the compile regression. Raises
+    ValueError for a block that has anything but dependencies.
     """
-    out = []
-    for line in dep_block.splitlines():
-        m = PATH_REWRITE_BARE_RE.match(line)
-        if m:
-            name, ver = m.group(1), m.group(2)
-            out.append(f'{name} = {{ version = {ver}, path = "{REPO / name}" }}')
-            continue
-        m = PATH_REWRITE_TABLE_RE.match(line)
-        if m:
-            name, inner = m.group(1), m.group(2).strip().rstrip(",")
-            out.append(f'{name} = {{ {inner}, path = "{REPO / name}" }}')
-            continue
-        out.append(line)
+    table = tomllib.loads(dep_block)
+    if set(table) != {"dependencies"}:
+        raise ValueError(f"expected only [dependencies], found {sorted(table)}")
+    out = ["[dependencies]"]
+    for name, spec in table["dependencies"].items():
+        spec = {"version": spec} if isinstance(spec, str) else dict(spec)
+        if package_name(name, spec).startswith("pakery-"):
+            spec["path"] = str(REPO / package_name(name, spec))
+        # A JSON string, bool or list of strings is the same in TOML.
+        inner = ", ".join(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in spec.items())
+        out.append(f"{name} = {{ {inner} }}")
     return "\n".join(out)
 
 
@@ -356,7 +415,7 @@ def example_units(md: Path) -> list[tuple[int, str, str]]:
     units = []
     current_toml = None
     for lang, flags, start, body in fenced_blocks(md.read_text()):
-        if lang == "toml" and "[dependencies]" in body:
+        if lang == "toml":
             current_toml = body
         elif lang == "rust":
             if "ignore" in flags or "no_check" in flags:
@@ -388,12 +447,17 @@ def check_examples(target_dir: Path, verbose: bool) -> None:
                     "to build it is undocumented and unverifiable",
                 )
                 continue
+            try:
+                dependencies = redirect_to_checkout(dep_block)
+            except ValueError as err:  # tomllib's error is one too
+                fail(f"{rel}:{start}", f"cannot use the ```toml block before this example: {err}")
+                continue
             proj = scratch / name
             (proj / "src").mkdir(parents=True)
             (proj / "Cargo.toml").write_text(
                 f'[package]\nname = "{name}"\nversion = "0.0.0"\n'
                 f'edition = "{edition}"\n\n'
-                f"{redirect_to_checkout(dep_block)}\n"
+                f"{dependencies}\n"
                 f"\n[workspace]\n"
             )
             # Wrapping a snippet that already spells its own `fn main()`
@@ -562,13 +626,18 @@ def check_docs_rs_cfg() -> None:
 # --------------------------------------------------------------------------
 
 
+CHECKS = ("features", "versions", "docsrs", "examples")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", default="features,versions,docsrs,examples")
+    ap.add_argument("--only", default=",".join(CHECKS))
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--target-dir", default=str(REPO / "target" / "doc-check"))
     args = ap.parse_args()
-    selected = {s.strip() for s in args.only.split(",") if s.strip()}
+    selected = {s.strip() for s in args.only.split(",")}
+    if not selected <= set(CHECKS):
+        ap.error(f"--only takes a list of {', '.join(CHECKS)}; got {args.only!r}")
 
     if "features" in selected:
         check_features()

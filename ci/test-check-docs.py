@@ -30,7 +30,9 @@ at them, so nothing here depends on the real workspace's current contents.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import shutil
 import sys
 import tempfile
@@ -317,6 +319,199 @@ def case_default_annotation_wrong(repo: Path) -> None:
     )
 
 
+# The version check read a snippet line by line with patterns that only knew
+# `name = "0.1"` and `name = { version = "0.1", ... }`. What it could not read it
+# skipped, so each of these stale snippets passed. `0.1` is not what the
+# fixture workspace publishes.
+UNREAD_SNIPPETS = {
+    "comment": """```toml
+[dependencies]
+pakery-core = "0.1" # shared traits
+```""",
+    "dependency-table": """```toml
+[dependencies.pakery-core]
+version = "0.1"
+```""",
+    "single-quotes": """```toml
+[dependencies]
+pakery-core = { version = '0.1' }
+```""",
+    "tilde-fence": """~~~toml
+[dependencies]
+pakery-core = "0.1"
+~~~""",
+    "fragment": """```toml
+pakery-core = "0.1" # one line to add to Cargo.toml
+```""",
+    "renamed-dependency": """```toml
+[dependencies]
+core = { package = "pakery-core", version = "0.1" }
+```""",
+}
+
+# These the old patterns could read, in any table.
+READ_SNIPPETS = {
+    "dev-table": """```toml
+[dev-dependencies]
+pakery-core = "0.1"
+```""",
+    "target-table": """```toml
+[target.'cfg(unix)'.dependencies]
+pakery-core = "0.1"
+```""",
+    "workspace-table": """```toml
+[workspace.dependencies]
+pakery-core = { version = "0.1", default-features = false }
+```""",
+    "patch-table": """```toml
+[patch.crates-io]
+pakery-core = { version = "0.1", path = "../pakery/pakery-core" }
+```""",
+}
+
+
+def case_snippet(body: str):
+    def build(repo: Path) -> None:
+        (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
+        (repo / "README.md").write_text(f"# Fixture\n\n{body}\n")
+
+    return build
+
+
+NO_VERSION = """```toml
+[dependencies]
+pakery-core = { git = "https://example.invalid/pakery" }
+```"""
+
+# Accepted because only the minor was compared.
+AHEAD_OF_THE_WORKSPACE = """```toml
+[dependencies]
+pakery-core = "0.3.2"
+```"""
+
+NOT_TOML = """```toml
+[dependencies
+pakery-core = "0.3"
+```"""
+
+GOOD_SNIPPET = """```toml
+[dependencies]
+pakery-core = "0.3.1" # shared traits
+pakery-crypto = { version = "0.3", features = ["p256"] }
+
+[patch.crates-io]
+pakery-core = { path = "../pakery/pakery-core" }
+```"""
+
+
+def case_snippet_elsewhere(repo: Path) -> None:
+    (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "GUIDE.md").write_text(READ_SNIPPETS["dev-table"])
+
+
+def case_msrv_prose(sentence: str):
+    def build(repo: Path) -> None:
+        (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
+        (repo / "README.md").write_text(f"# Fixture\n\n{sentence}\n")
+
+    return build
+
+
+def case_crates_out_of_step(repo: Path) -> None:
+    (repo / "Cargo.toml").write_text(
+        ROOT_MANIFEST
+        + """
+[workspace.dependencies]
+pakery-core = { version = "0.3.0", path = "pakery-core" }
+"""
+    )
+
+
+def case_msrv_job(toolchain: str):
+    def build(repo: Path) -> None:
+        (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
+        workflows = repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            f"""jobs:
+  other:
+    steps:
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85"
+
+  msrv:
+    name: MSRV
+    steps:
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          {toolchain}
+"""
+        )
+
+    return build
+
+
+# A dependency line with a comment after it was not redirected to the
+# checkout, so the example was built against the crate on crates.io. The
+# function it calls exists only in the fixture's own copy.
+def case_example_from_checkout(dependency: str, crate: str):
+    def build(repo: Path) -> None:
+        (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
+        src = repo / "pakery-core" / "src"
+        src.mkdir(parents=True)
+        (repo / "pakery-core" / "Cargo.toml").write_text(
+            '[package]\nname = "pakery-core"\nversion = "0.3.1"\nedition = "2021"\n\n[workspace]\n'
+        )
+        (src / "lib.rs").write_text("pub fn only_in_this_checkout() {}\n")
+        (repo / "README.md").write_text(
+            f"""# Fixture
+
+```toml
+[dependencies]
+{dependency}
+```
+
+```rust
+{crate}::only_in_this_checkout();
+```
+"""
+        )
+
+    return build
+
+
+def run_main(only: str):
+    """The command as CI runs it: a finding has to reach the exit status."""
+
+    def run(mod, repo: Path, target: Path) -> None:
+        mod.CRATES = mod.PROTOCOL_CRATES = ["fixture-crate"]
+        argv = ["check-docs.py", "--only", only, "--target-dir", str(target)]
+        argv, sys.argv = sys.argv, argv
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                status = mod.main()
+        finally:
+            sys.argv = argv
+        if status != bool(mod.findings):
+            mod.findings[:] = [f"exit status {status} with {len(mod.findings)} finding(s)"]
+
+    return run
+
+
+def run_unknown_check(mod, repo: Path, target: Path) -> None:
+    argv, sys.argv = sys.argv, ["check-docs.py", "--only", "version"]
+    try:
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            mod.main()
+    except SystemExit as stop:
+        if stop.code:
+            mod.findings.append("unknown check refused")
+    finally:
+        sys.argv = argv
+
+
 def run_features(mod, repo: Path, target: Path) -> None:
     mod.CRATES = ["fixture-crate"]
     mod.PROTOCOL_CRATES = ["fixture-crate"]
@@ -351,6 +546,8 @@ def run_docsrs_cfg(mod, repo: Path, target: Path) -> None:
     fn()
 
 
+# (name, why it matters, fixture, check to run, what one of the findings has to
+# say or None if there must be none, what the case proves)
 CASES = [
     (
         "fence-parity-examples",
@@ -358,7 +555,7 @@ CASES = [
         "block, so a plainly broken example is never compiled",
         case_fence_parity_examples,
         run_examples,
-        True,
+        "does not build/run",
         "fix",
     ),
     (
@@ -367,7 +564,7 @@ CASES = [
         "a version the workspace no longer publishes",
         case_fence_parity_versions,
         run_versions,
-        True,
+        "does not accept the current workspace version",
         "fix",
     ),
     (
@@ -376,7 +573,7 @@ CASES = [
         "so a false assertion in it cannot fail",
         case_own_main,
         run_examples,
-        True,
+        "does not build/run",
         "fix",
     ),
     (
@@ -385,7 +582,7 @@ CASES = [
         "is silently absent from the rendered documentation",
         case_stale_docs_rs,
         run_docsrs,
-        True,
+        "newthing",
         "fix",
     ),
     (
@@ -394,7 +591,7 @@ CASES = [
         "correct and must NOT be reported",
         case_private_exclusion,
         run_docsrs,
-        False,
+        None,
         "guard",
     ),
     (
@@ -403,7 +600,7 @@ CASES = [
         "passes --cfg docsrs renders on docs.rs with every badge missing",
         case_cfg_attr_without_rustdoc_args,
         run_docsrs_cfg,
-        True,
+        "does not pass `--cfg docsrs`",
         "fix",
     ),
     (
@@ -412,7 +609,7 @@ CASES = [
         "reported",
         case_no_docsrs_opt_in,
         run_docsrs_cfg,
-        False,
+        None,
         "guard",
     ),
     (
@@ -420,7 +617,7 @@ CASES = [
         "a README feature table naming a feature the manifest never declares",
         case_feature_undeclared,
         run_features,
-        True,
+        "documents Cargo feature `phantom`",
         "guard",
     ),
     (
@@ -428,7 +625,7 @@ CASES = [
         "a manifest feature the README feature table never mentions",
         case_feature_undocumented,
         run_features,
-        True,
+        "does not document Cargo feature `newthing`",
         "guard",
     ),
     (
@@ -436,8 +633,173 @@ CASES = [
         "a README marking a feature (default) that `default = [...]` omits",
         case_default_annotation_wrong,
         run_features,
-        True,
+        "marks `os_rng` as (default)",
         "guard",
+    ),
+    *(
+        (
+            f"stale-version-in-{name}",
+            "a stale install snippet passes because the checker cannot read it",
+            case_snippet(body),
+            run_versions,
+            "does not accept the current workspace version",
+            "fix",
+        )
+        for name, body in UNREAD_SNIPPETS.items()
+    ),
+    *(
+        (
+            f"stale-version-in-{name}",
+            "a stale requirement is reported in any table of a snippet",
+            case_snippet(body),
+            run_versions,
+            "does not accept the current workspace version",
+            "guard",
+        )
+        for name, body in READ_SNIPPETS.items()
+    ),
+    (
+        "open-ended-requirement",
+        "a requirement that also accepts later, incompatible releases",
+        case_snippet('```toml\n[dependencies]\npakery-core = ">=0.3"\n```'),
+        run_versions,
+        "is not a plain version",
+        "fix",
+    ),
+    (
+        "stale-version-outside-a-readme",
+        "every Markdown file is read, not only the READMEs",
+        case_snippet_elsewhere,
+        run_versions,
+        "docs/GUIDE.md",
+        "guard",
+    ),
+    *(
+        (
+            f"stale-msrv-{name}",
+            "prose that states an MSRV the manifests do not declare",
+            case_msrv_prose(sentence),
+            run_versions,
+            "manifests declare rust-version = 1.85",
+            "guard",
+        )
+        for name, sentence in (
+            ("in-a-readme", "The minimum supported Rust version is **1.80**."),
+            ("for-contributors", "2. Install Rust 1.80+ via rustup"),
+        )
+    ),
+    *(
+        (
+            f"command-fails-on-{label}",
+            "the command makes this check and exits with an error if it finds "
+            "something",
+            build,
+            run_main(only),
+            finding,
+            "guard",
+        )
+        for label, only, build, finding in (
+            ("a-feature", "features", case_feature_undeclared, "phantom"),
+            ("a-version", "versions", case_snippet(READ_SNIPPETS["dev-table"]), "does not accept"),
+            ("docsrs-features", "docsrs", case_stale_docs_rs, "newthing"),
+            ("docsrs-cfg", "docsrs", case_cfg_attr_without_rustdoc_args, "does not pass `--cfg docsrs`"),
+            ("an-example", "examples", case_own_main, "does not build/run"),
+        )
+    ),
+    (
+        "command-passes-without-findings",
+        "the command exits with success if there is nothing to report",
+        case_no_docsrs_opt_in,
+        run_main("docsrs"),
+        None,
+        "guard",
+    ),
+    (
+        "requirement-ahead-of-the-workspace",
+        "a snippet that requires a patch release newer than the workspace",
+        case_snippet(AHEAD_OF_THE_WORKSPACE),
+        run_versions,
+        "does not accept the current workspace version",
+        "fix",
+    ),
+    (
+        "dependency-without-a-version",
+        "a snippet that names a pakery crate without the version to use",
+        case_snippet(NO_VERSION),
+        run_versions,
+        "gives `pakery-core` no version",
+        "fix",
+    ),
+    (
+        "snippet-is-not-toml",
+        "a snippet that cargo could not read either",
+        case_snippet(NOT_TOML),
+        run_versions,
+        "does not parse",
+        "fix",
+    ),
+    (
+        "current-versions",
+        "requirements the workspace satisfies must NOT be reported",
+        case_snippet(GOOD_SNIPPET),
+        run_versions,
+        None,
+        "guard",
+    ),
+    (
+        "workspace-crates-out-of-step",
+        "a release whose crates still accept the previous one of each other",
+        case_crates_out_of_step,
+        run_versions,
+        "the workspace version is 0.3.1",
+        "fix",
+    ),
+    (
+        "msrv-job-on-another-toolchain",
+        "the MSRV job checks a toolchain that is not the declared rust-version",
+        case_msrv_job('toolchain: "1.86"'),
+        run_versions,
+        "the msrv job runs on 1.86",
+        "fix",
+    ),
+    (
+        "msrv-job-without-a-toolchain",
+        "an MSRV job whose toolchain the checker cannot find is not a pass",
+        case_msrv_job("components: clippy"),
+        run_versions,
+        "the msrv job runs on no toolchain",
+        "fix",
+    ),
+    (
+        "msrv-job-on-the-declared-toolchain",
+        "an MSRV job on the declared rust-version must NOT be reported",
+        case_msrv_job('toolchain: "1.85"'),
+        run_versions,
+        None,
+        "guard",
+    ),
+    *(
+        (
+            f"example-built-from-the-checkout-{name}",
+            "a comment after the dependency, or another name for it, must NOT "
+            "send the example to the published crate instead of this checkout",
+            case_example_from_checkout(dependency, crate),
+            run_examples,
+            None,
+            "fix",
+        )
+        for name, dependency, crate in (
+            ("comment", 'pakery-core = "0.3" # shared traits', "pakery_core"),
+            ("renamed", 'traits = { package = "pakery-core", version = "0.3" }', "traits"),
+        )
+    ),
+    (
+        "unknown-check-name",
+        "a misspelt --only checks nothing and reports success",
+        case_crates_out_of_step,
+        run_unknown_check,
+        "unknown check refused",
+        "fix",
     ),
 ]
 
@@ -459,7 +821,7 @@ def main() -> int:
     base = Path(tempfile.mkdtemp(prefix="check-docs-selftest-"))
     failures = []
     try:
-        for name, why, build, run, want_finding, proves in CASES:
+        for name, why, build, run, want, proves in CASES:
             if args.only and args.only != name:
                 continue
             repo = base / name
@@ -472,10 +834,10 @@ def main() -> int:
             run(mod, repo, base / "target")
             got = list(mod.findings)
 
-            if bool(got) == want_finding:
-                verdict = "ok" if want_finding else "ok (correctly silent)"
+            if any(want in f for f in got) if want else not got:
+                verdict = "ok" if want else "ok (correctly silent)"
                 print(f"  [{verdict}] {name} ({proves})")
-            elif want_finding:
+            elif want:
                 print(f"  [NOT DETECTED] {name} ({proves})\n      {why}")
                 failures.append((name, proves))
             else:
