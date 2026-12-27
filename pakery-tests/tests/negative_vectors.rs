@@ -416,6 +416,17 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
             e.reason
         );
 
+        // Registration response with a bad server public key.
+        let (req, state) = ClientRegistration::<C>::start(password, &mut rng).unwrap();
+        let mut resp = ServerRegistration::<C>::start(&setup, &req, cred_id).unwrap();
+        resp.server_public_key = bad.clone();
+        assert!(
+            state.finish(&resp, server_id, client_id, &mut rng).is_err(),
+            "OPAQUE client registration must reject server public key {}: {}",
+            e.name,
+            e.reason
+        );
+
         // KE1 with a bad blinded element.
         let (mut ke1, _) = ClientLogin::<C>::start(password, &mut rng).unwrap();
         ke1.blinded_message = bad.clone();

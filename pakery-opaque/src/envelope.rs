@@ -58,7 +58,8 @@ fn envelope_info(nonce: &[u8], label: &[u8]) -> Vec<u8> {
 
 /// Store: Create an envelope during registration.
 ///
-/// Returns `(envelope, client_public_key, masking_key, export_key)`.
+/// Returns `(envelope, client_public_key, masking_key, export_key)`, or an
+/// error if `server_public_key` is not a valid public key.
 #[allow(clippy::type_complexity)]
 pub fn store<C: OpaqueCiphersuite>(
     randomized_pwd: &[u8],
@@ -85,7 +86,13 @@ pub fn store<C: OpaqueCiphersuite>(
     )?;
 
     // (client_private_key, client_public_key) = DeriveAuthKeyPair(seed)
-    let (_, client_public_key) = C::Dh::derive_keypair(&seed)?;
+    let (client_private_key, client_public_key) = C::Dh::derive_keypair(&seed)?;
+
+    // The client validates the server's public key before use (RFC 9807
+    // Sections 5 and 10.7). Every login does it through this key exchange;
+    // without it here, a bad key would go into an envelope that no login can
+    // open, after the caller got an export key to encrypt data with.
+    C::Dh::diffie_hellman(&client_private_key, server_public_key)?;
 
     // Resolve identities: use public keys as defaults if empty
     let client_id = if client_identity.is_empty() {
