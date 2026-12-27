@@ -425,6 +425,38 @@ REAL_SAFEGCD_SYMBOLS = (
 )
 
 
+# What `--binary` reads: names as a harness holds them, NUL-terminated. The
+# shapes are real ones, from a debug build.
+HARNESS_NAMES = [
+    "_RINvNtNtCsfvfcOpZCtVP_13crypto_bigint7modular7safegcd9update_deKj4_ECsjqg6KjdCJ_4p256",
+    "_RNvXsJ_NtNtCsjqg6KjdCJ_4p25610arithmetic5fieldNtB5_12FieldElement"
+    "NtNtCsfvfcOpZCtVP_13crypto_bigint6traits6Invert6invert",
+    "_RNvXs_NtCsa_4p25610hash2curveNtB2_12FieldElementNtB2_8OsswuMap5osswu",
+    "update_de<4>",
+    "invert_vartime<p256::arithmetic::field::FieldParams, 4>",
+    "map<primefield::Element, primefield::{impl#0}::invert::{closure_env#0}<4>>",
+    "unwrap<p256::arithmetic::field::FieldElement>",
+    "scalar_invert_odd",
+]
+HARNESS = b"\x7fELF\0" + b"".join(n.encode() + b"\0" for n in HARNESS_NAMES)
+
+# (label, frame, whether the reference names refuse it, whether `--binary` does).
+# Where the two differ is what `--binary` is for.
+BINARY_CASES = [
+    ("a glob that cuts into a crate hash", "_RINvNtNtCsfvf*9update_de*", False, True),
+    ("a masked trait-impl inversion", "*6traits6Inv?rt6inv?rt", False, True),
+    ("a masked inlined inversion", "inv?rt_vart*FieldParams, 4>", False, True),
+    ("a helper inlined with an inversion's closure", "map<*", False, True),
+    ("an inlined safegcd function", "update_de<4>", True, True),
+    ("a name kept as the tail of a longer one", "inv?rt_odd", False, True),
+    ("a function inlined without arguments", "jump_st?p", True, True),
+    # Only the reference names stand for every build's hashes.
+    ("another build's hash", "_RINvNtNtCsabc_*7saf?gcd9update_de*", True, False),
+    ("an accepted anchor", "*8OsswuMap5osswu*", False, False),
+    ("an accepted inlined anchor", "unwrap<*FieldElement>", False, False),
+]
+
+
 def run(checker) -> list[str]:
     failures = []
     for label, text, want, finding in LOG_CASES:
@@ -477,37 +509,95 @@ def run(checker) -> list[str]:
         and not any("`fmt`" in p for p in problems)
     ):
         failures.append(f"a safegcd list that drifted both ways: NOT DETECTED ({problems})")
+    # `--binary` refuses what matches a name of the harness, and only that, on
+    # any frame of any stanza.
+    accepted = "{\n   entry-a\n   Memcheck:Cond\n   fun:*8OsswuMap5osswu*\n}\n"
+    for label, frame, by_reference, by_binary in BINARY_CASES:
+        stanza = accepted + "{\n   entry-b\n   Memcheck:Cond\n   fun:main\n   fun:" + frame + "\n}\n"
+        problems = checker.check_binary(stanza, HARNESS)
+        got = bool(checker.check_forbidden(stanza)), any("`entry-b`" in p for p in problems)
+        if got != (by_reference, by_binary):
+            failures.append(f"{label}: (reference, binary) refusals {got}, not {(by_reference, by_binary)}")
+    problems = checker.check_binary(checker.SUPP.read_text(), HARNESS)
+    if problems:
+        failures.append(f"the real valgrind-ct.supp is refused against the harness: {problems}")
+    # A file that cannot show what it was built from is an error, not a pass.
+    for label, data, finding in (
+        ("a harness without safegcd", b"\x7fELF\0update_de<4>\0", "no symbol of crypto-bigint's `safegcd`"),
+        ("a harness without debug info", HARNESS_NAMES[0].encode() + b"\0", "debug info is missing"),
+    ):
+        try:
+            checker.check_binary("", data)
+        except ValueError as err:
+            if finding not in str(err):
+                failures.append(f"{label}: wrong error {err}")
+        else:
+            failures.append(f"{label}: NOT DETECTED")
+    # Exactly one executable is read (cargo's other files have a suffix), and
+    # what is found in it decides the exit status.
+    with tempfile.TemporaryDirectory() as tmp:
+        deps = Path(tmp)
+        (deps / "ct_flows-0a.d").write_text("")
+        (deps / "refused.supp").write_text("{\n   entry-b\n   Memcheck:Cond\n   fun:map<*\n}\n")
+        saved = checker.SUPP
+        for names, data, supp, finding in (
+            ([], HARNESS, saved, "0 `ct_flows` executables in"),
+            (["ct_flows-0a"], b"\x7fELF\0", saved, "no symbol of crypto-bigint's `safegcd`"),
+            (["ct_flows-0a"], HARNESS, saved, None),
+            (["ct_flows-0a"], HARNESS, deps / "refused.supp", "a name the harness holds for an inversion"),
+            (["ct_flows-0a", "ct_flows-0b"], HARNESS, saved, "2 `ct_flows` executables in"),
+        ):
+            for name in names:
+                (deps / name).write_bytes(data)
+            checker.SUPP = supp
+            stderr = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                    status = checker.main(["check-ct-suppressions.py", "--binary", tmp])
+            finally:
+                checker.SUPP = saved
+            if status != (finding is not None) or (finding or "") not in stderr.getvalue():
+                failures.append(
+                    f"--binary with {len(names)} executables and {supp.name}: "
+                    f"status {status}, {stderr.getvalue()!r}"
+                )
     # A harness step that never ran leaves no log: a finding, not a traceback.
     stderr = io.StringIO()
     with contextlib.redirect_stderr(stderr):
         status = checker.main(["check-ct-suppressions.py", "release", "/nonexistent/ct.log"])
     if status != 1 or "no log at" not in stderr.getvalue():
         failures.append(f"a missing log: NOT DETECTED (status {status}, {stderr.getvalue()!r})")
-    # main() applies the safegcd refusal: a clean log does not save a supp file
-    # whose entry names it. The checker reads its files through module globals,
-    # pointed here at fixtures and restored afterwards.
-    with tempfile.TemporaryDirectory() as tmp:
-        fixture = Path(tmp)
-        (fixture / "valgrind-ct.supp").write_text(
-            "{\n   entry-a\n   Memcheck:Cond\n   fun:*7safegcd*\n}\n"
-        )
-        (fixture / "valgrind-ct.expected").write_text("debug 184 entry-a\nrelease 184 entry-a\n")
-        (fixture / "ct.log").write_text(CLEAN)
-        saved = checker.REPO, checker.SUPP, checker.EXPECTED
-        checker.REPO = fixture
-        checker.SUPP = fixture / "valgrind-ct.supp"
-        checker.EXPECTED = fixture / "valgrind-ct.expected"
-        stderr = io.StringIO()
-        try:
-            with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
-                status = checker.main(["check-ct-suppressions.py", "release", str(fixture / "ct.log")])
-        finally:
-            checker.REPO, checker.SUPP, checker.EXPECTED = saved
-    if status != 1 or "names crypto-bigint's `safegcd`" not in stderr.getvalue():
-        failures.append(
-            f"main() on a clean log with a safegcd entry: NOT DETECTED "
-            f"(status {status}, {stderr.getvalue()!r})"
-        )
+    # main() makes each of its three checks, and one finding is enough to fail:
+    # a clean log does not save a supp file whose entry names safegcd, and a
+    # clean supp file does not save the log. The checker reads its files through
+    # module globals, pointed here at fixtures and restored afterwards.
+    entry = "{\n   entry-%s\n   Memcheck:Cond\n   fun:%s\n}\n"
+    clean = entry % ("a", "*8OsswuMap5osswu*")
+    for label, supp, count, finding in (
+        ("nothing to find", clean, 184, None),
+        ("a safegcd entry", entry % ("a", "*7safegcd*"), 184, "names crypto-bigint's `safegcd`"),
+        ("a wrong count", clean, 183, "`entry-a` absorbed 184 errors, not the expected 183"),
+        ("an entry nothing expects", clean + entry % ("b", "f"), 184, "lists for no build"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp)
+            (fixture / "valgrind-ct.supp").write_text(supp)
+            (fixture / "valgrind-ct.expected").write_text(
+                f"debug {count} entry-a\nrelease {count} entry-a\n"
+            )
+            (fixture / "ct.log").write_text(CLEAN)
+            saved = checker.REPO, checker.SUPP, checker.EXPECTED
+            checker.REPO = fixture
+            checker.SUPP = fixture / "valgrind-ct.supp"
+            checker.EXPECTED = fixture / "valgrind-ct.expected"
+            stderr = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                    status = checker.main(["check-ct-suppressions.py", "release", str(fixture / "ct.log")])
+            finally:
+                checker.REPO, checker.SUPP, checker.EXPECTED = saved
+        if status != (finding is not None) or (finding or "") not in stderr.getvalue():
+            failures.append(f"main() with {label}: status {status}, {stderr.getvalue()!r}")
     # The real files: they parse, they agree, every build expects something,
     # and the safegcd refusal finds nothing in them.
     expected = checker.load_expected(checker.EXPECTED.read_text(), "valgrind-ct.expected")
@@ -531,7 +621,8 @@ def main(argv: list[str]) -> int:
         print(f"usage: {argv[0]} [--script <path to checker>]", file=sys.stderr)
         return 2
     failures = run(load(script))
-    cases = len(LOG_CASES) + len(REGISTRY_CASES) + len(PARSE_CASES) + len(FORBIDDEN_CASES) + 6
+    cases = len(LOG_CASES) + len(REGISTRY_CASES) + len(PARSE_CASES) + len(FORBIDDEN_CASES)
+    cases += len(BINARY_CASES) + 17
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
     if failures:

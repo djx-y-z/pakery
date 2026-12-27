@@ -91,3 +91,9 @@ jobs:
         # fails here instead of leaving a stanza naming it unrefused.
         if: ${{ !cancelled() }}
         run: python3 ci/check-ct-suppressions.py --safegcd-names
+      - name: Check the suppressions against the harness's own symbols
+        # The first of these steps matches the supp file against reference
+        # names, which a pattern can be written around. This matches it
+        # against the names in the binary that just ran.
+        if: ${{ !cancelled() }}
+        run: python3 ci/check-ct-suppressions.py --binary target/${{ matrix.profile }}/deps

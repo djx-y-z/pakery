@@ -235,11 +235,13 @@ index is flagged — in debug **and** release (catches LLVM undoing `subtle`).
   one of a list of inversion names, a frame that matches
   `UnknownInlinedFun`, a frame with no letter or underscore in it, and any
   `...`, `obj:` or `src:` frame, and a ct.yml step holds its list of the
-  functions to the locked crypto-bigint. A frame that matches no reference
-  name is not refused, whatever it would match in a real build (a glob that
-  keeps only part of a crate hash, for one), and neither is an entry
-  anchored only on helpers the inversion calls or inlines: the expected
-  counts and review are the backstop there.
+  functions to the locked crypto-bigint. A glob can be written around the
+  reference names, for instance by keeping only part of a crate hash, so
+  another step matches every frame against the names the harness binary itself
+  holds for `safegcd` and for inversions, and refuses one that matches any but
+  an inlined `new`, `eq` or `fmt`, which reads the same for every type.
+  An entry anchored only on helpers the inversion calls or inlines is refused
+  by neither: the expected counts and review are the backstop there.
   OPAQUE uses identity-KSF suites (Argon2id is
   data-dependent by design).
   The flows cover the RFC 9497 VOPRF / POPRF too — both suites and modes,

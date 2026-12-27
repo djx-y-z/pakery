@@ -31,10 +31,16 @@ With `--safegcd-names` it checks instead that its list of safegcd's
 functions is exactly the locked crypto-bigint's, so a version that adds one
 fails CT instead of leaving a stanza that names it unrefused.
 
+With `--binary` it checks the supp file against the harness that was built:
+no `fun:` frame may match a name the binary itself holds for a function of
+`safegcd` or of an inversion. The reference names the first form uses are a
+stand-in for these, and a pattern can be written around them.
+
 Break-tested by ci/test-check-ct-suppressions.py.
 
 usage: check-ct-suppressions.py <debug|release> <valgrind log>
        check-ct-suppressions.py --safegcd-names
+       check-ct-suppressions.py --binary <target/debug/deps or target/release/deps>
 """
 
 from __future__ import annotations
@@ -126,14 +132,15 @@ def load_expected(text: str, source: str) -> dict[str, dict[str, int]]:
 # entries anchor on functions, and each of those matches whatever is inlined
 # at that depth, `safegcd` included.
 #
-# What this does not refuse: a frame that matches no reference name,
-# whatever it would match in a real build (a glob that keeps only part of a
-# crate hash, or one written by hand around every name above), and an entry
-# anchored only on helpers the inversion calls or inlines (crypto-bigint's
-# `select`, ctutils' `select_i64`, core's `wrapping_*`). Such an entry would
-# also absorb the helper's reports from every other caller, which its
-# justification would have to defend; the expected counts in
-# valgrind-ct.expected and review are the backstop.
+# What this does not refuse is a frame that matches no reference name, such as
+# a glob that keeps only part of a crate hash, or one written by hand around
+# every name above. `--binary` refuses it if it matches in the build at hand.
+#
+# Neither refuses an entry anchored only on helpers the inversion calls or
+# inlines (crypto-bigint's `select`, ctutils' `select_i64`, core's
+# `wrapping_*`). Such an entry would also absorb the helper's reports from
+# every other caller, which its justification would have to defend; the
+# expected counts in valgrind-ct.expected and review are the backstop.
 FORBIDDEN = re.compile(r"safegcd|signedint", re.IGNORECASE)
 INVERSION = re.compile(r"invert", re.IGNORECASE)
 SAFEGCD_FUNCTIONS = frozenset(
@@ -438,6 +445,100 @@ def safegcd_names_main() -> int:
     return 0
 
 
+# A mangled name, v0 or legacy, wherever it is in the file: the symbol table
+# has those of the functions that were emitted, the debug info those of the
+# inlined ones too.
+MANGLED = re.compile(rb"_(?:R|ZN)[0-9A-Za-z_$.]+")
+# What Valgrind prints for an inlined frame: the function's name in the debug
+# info, with its generic arguments.
+PRINTED_SAFEGCD = re.compile(
+    rb"(?:" + b"|".join(sorted(f.encode() for f in SAFEGCD_FUNCTIONS)) + rb")<[^\0]*>"
+)
+
+
+def inversion_names(binary: bytes) -> set[str]:
+    """Every name `binary` holds for a function of `safegcd` or of an
+    inversion, mangled and as an inlined frame prints it. The file is searched
+    as bytes. A linker may keep a string as the tail of a longer one, so every
+    tail that still has the name in it counts: that can refuse a pattern too
+    many, never one too few. A closure or a nested function prints without the
+    name of the function around it, so of those only the mangled name is known."""
+    mangled = {
+        name
+        for name in (m.group().decode() for m in MANGLED.finditer(binary))
+        if FORBIDDEN.search(name) or INVERSION.search(name)
+    }
+    if not any("7safegcd" in name for name in mangled):
+        raise ValueError(
+            "holds no symbol of crypto-bigint's `safegcd`: it is stripped, was built "
+            "without p256, or is not the harness"
+        )
+    printed = {m.group().decode("latin-1") for m in PRINTED_SAFEGCD.finditer(binary)}
+    if not printed:
+        raise ValueError(
+            "holds no printed name of a `safegcd` function: its debug info is missing "
+            "or compressed, so inlined frames cannot be checked"
+        )
+    at = binary.find(b"invert")
+    while at >= 0:
+        start = max(binary.rfind(b"\0", 0, at) + 1, at - 4096)
+        end = binary.find(b"\0", at)
+        text = binary[start : end if end >= 0 else None].decode("latin-1")
+        printed.update(text[i:] for i in range(at - start + 1))
+        at = binary.find(b"invert", at + 1)
+    return mangled | printed | SAFEGCD_FUNCTIONS
+
+
+def stanza_frames(supp_text: str) -> list[tuple[str, str]]:
+    """`(stanza name, pattern)` of every `fun:` frame, in file order."""
+    frames, name, expect_name = [], "", False
+    for raw in supp_text.splitlines():
+        line = raw.strip()
+        if line == "{":
+            expect_name = True
+        elif expect_name and line and not line.startswith("#"):
+            name, expect_name = line, False
+        elif line.startswith("fun:"):
+            frames.append((name, line[4:]))
+    return frames
+
+
+def check_binary(supp_text: str, binary: bytes) -> list[str]:
+    """No `fun:` frame may match a name of `inversion_names`, read exactly as
+    Valgrind reads it."""
+    names = sorted(inversion_names(binary), key=lambda name: (len(name), name))
+    problems = []
+    for stanza, pattern in stanza_frames(supp_text):
+        regex = glob_regex(pattern)
+        hit = next((name for name in names if regex.fullmatch(name)), None)
+        if hit is not None:
+            problems.append(
+                f"valgrind-ct.supp: `{stanza}` has a frame (fun:{pattern}) that matches "
+                f"`{hit}`, a name the harness holds for an inversion, which is never "
+                f"suppressed"
+            )
+    return problems
+
+
+def binary_main(deps: Path) -> int:
+    # Cargo's test executable is the one `ct_flows-<hash>` without a suffix.
+    found = sorted(p for p in deps.glob("ct_flows-*") if "." not in p.name and p.is_file())
+    if len(found) != 1:
+        print(f"FAIL: {len(found)} `ct_flows` executables in {deps}, not one", file=sys.stderr)
+        return 1
+    try:
+        problems = check_binary(SUPP.read_text(), found[0].read_bytes())
+    except ValueError as err:
+        print(f"FAIL: {found[0]} {err}", file=sys.stderr)
+        return 1
+    if problems:
+        for problem in problems:
+            print(f"FAIL: {problem}", file=sys.stderr)
+        return 1
+    print(f"OK: no frame of valgrind-ct.supp matches an inversion's name in {found[0].name}.")
+    return 0
+
+
 def check_registry(expected: dict[str, dict[str, int]], stanzas: list[str]) -> list[str]:
     """The expectations and the supp file must name the same entries."""
     problems = []
@@ -506,10 +607,13 @@ def check_log(log_text: str, expected: dict[str, int]) -> list[str]:
 def main(argv: list[str]) -> int:
     if argv[1:] == ["--safegcd-names"]:
         return safegcd_names_main()
+    if len(argv) == 3 and argv[1] == "--binary":
+        return binary_main(Path(argv[2]))
     if len(argv) != 3 or argv[1] not in PROFILES:
         print(
             f"usage: {argv[0]} <debug|release> <valgrind log>\n"
-            f"       {argv[0]} --safegcd-names",
+            f"       {argv[0]} --safegcd-names\n"
+            f"       {argv[0]} --binary <target/debug/deps or target/release/deps>",
             file=sys.stderr,
         )
         return 2

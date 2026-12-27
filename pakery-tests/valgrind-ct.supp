@@ -27,11 +27,14 @@
 # `eq` and `fmt`, which every type has). It also refuses a frame that spells
 # `invert`, matches a listed inversion name or `UnknownInlinedFun`, or has
 # no letter or underscore in it, and any `...`, `obj:` or `src:` frame; and
-# ct.yml holds its list of the functions to the locked crypto-bigint. It
-# does not refuse a frame that matches no reference name (a glob that keeps
-# only part of a crate hash, for one), or an entry anchored only on helpers
-# the inversion calls or inlines (crypto-bigint's `select`, ctutils'
-# `select_i64`); the expected counts and review are the backstop there.
+# ct.yml holds its list of the functions to the locked crypto-bigint. A glob
+# can be written around the reference names (one that keeps only part of a
+# crate hash, for instance), so ct.yml also refuses a frame that matches a
+# name the harness binary holds for `safegcd` or an inversion, those three
+# aside where they are inlined. Neither check refuses an entry anchored only
+# on helpers the inversion calls or inlines (crypto-bigint's `select`,
+# ctutils' `select_i64`); the expected counts and review are the backstop
+# there.
 #
 # Written against p256 0.14.0 / primeorder 0.14.0 / hash2curve 0.14.0 /
 # subtle 2.6.1 (rustc 1.99.1, Valgrind 3.22, x86_64 Linux, debug and
