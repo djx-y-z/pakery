@@ -9,6 +9,14 @@ updates:
       - dependencies
     commit-message:
       prefix: "deps"
+    # pakery-core/Cargo.toml names these three, under `cfg(any())`, only to
+    # state the lowest versions crabgrind builds with, for the minimal-versions
+    # job. Ignored here, they are not raised in Cargo.lock either: that is left
+    # to the next `cargo update`.
+    ignore:
+      - dependency-name: "cc"
+      - dependency-name: "pkg-config"
+      - dependency-name: "rustversion"
     groups:
       # Coupled RustCrypto wave. These crates share transitive constraints
       # (digest / elliptic-curve / crypto-common), so a partial bump either
