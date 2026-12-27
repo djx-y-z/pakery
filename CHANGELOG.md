@@ -1,3 +1,70 @@
+## [0.6.3] - 2026-12-27
+
+Security and hardening release. It requires curve25519-dalek 5.1, the first release fixed for RUSTSEC-2026-0620; makes OPAQUE's `ServerLogin::start_fake`, the answer for a client that does not exist, do the same work as `ServerLogin::start`, which it used to exceed by a measurable amount; makes CPace refuse a party's own share sent back to it; wipes copies of the password, of the shared secrets and of secret scalars that CPace, SPAKE2 and SPAKE2+ left in freed memory; adds `ServerSetup::restore`, with which an OPAQUE server gets its setup back after a restart; and lets `pakery-crypto`'s ready-made PAKE suites build without `std`.
+
+**No wire format changes, and no change to an existing API.** One function is new; every other type, trait and signature is as it was, and every RFC vector passes as before. Two changes in behaviour can be noticed:
+
+- Some input that used to be accepted is refused: a party's own share in CPace, an invalid server key at OPAQUE registration, a zero key in `DhGroup::public_key_from_private`, and what else the entries below name. An honest run sends none of it.
+- `ServerSetup::new` draws one more keypair seed and `Nh` more bytes from the generator, after the draws it made before. A generator replayed from a seed still gives the same OPRF seed and keypair, but what is drawn from it afterwards differs. `ServerLogin::start_fake` now draws what `start` draws, which is less than before.
+
+Under the workspace's lockstep versioning all six crates are republished at `0.6.3`.
+
+### Security
+
+- **curve25519-dalek 5.1 is required** (was 5.0). curve25519-dalek 1.1.0 to 5.0.0 can return a wrong result from a scalar multiplication of an attacker-chosen Edwards or Ristretto point when it runs on its AVX-512 backend ([RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620)). In 5.0.0, a build for a target with `avx512ifma` and `avx512vl` selects that backend on stable Rust 1.89 and later; `-C target-cpu=native` on such a machine is one. Every ristretto255 suite here multiplies points that a peer sent. Releases from `0.3.0` on accept the fixed version too: `cargo update -p curve25519-dalek` takes a `0.6.2` build to it. `0.1.0` to `0.2.1` use 4.x, which has no fixed release. The P-256 suites do not use curve25519-dalek.
+- **`ServerLogin::start_fake` does the same work as `ServerLogin::start`.** It answers a login for a client that has no record, so that nobody can tell which clients exist. But it generated a keypair for the fake client on every call, one scalar multiplication more than a login for a registered client costs. On an Apple M1 Pro it took 17% longer on ristretto255 and 19% longer on P-256, so anyone able to time a server's answers could learn whether a client is registered. Nothing about a password or a key was exposed. Every release since `0.1.0` is affected.
+  - `start_fake` now runs `start` on a fake client record that `ServerSetup` creates once, as RFC 9807 Section 6.3.2.2 recommends. The difference is gone from the measurement, and with one code path for both it cannot come back unnoticed: a new test logs every primitive call and every draw from the generator, with its input lengths, and requires the two functions' logs to be equal.
+  - The fake-record test vectors of RFC 9807 Appendix C.2 now run for both suites.
+  - What is left to the application, such as the time its own record lookup takes, is listed in the function's documentation.
+- **CPace's `InitiatorState::finish` refuses the share this party sent**, with `CpaceError::InvalidPoint`. Whoever sent an initiator its own share, associated data and confirmation tag back passed the key confirmation of the draft's Section 10.4 without knowing the password, with nobody on the other side. The session key stayed unknown to the sender, so what the initiator encrypted with it was not readable. An initiator was not affected if it checks the responder's tag before it sends its own, or if it checks the associated data it receives, for the responder's name for instance; names in `ci` and fixed roles did not help. Draft 21 asks for no such check; the attack was reported on the draft's public tracker in August 2026 ([cfrg/draft-irtf-cfrg-cpace#21](https://github.com/cfrg/draft-irtf-cfrg-cpace/pull/21)).
+
+### Added
+
+- **`ServerSetup::restore` brings back an OPAQUE server's setup** from the OPRF seed and the private key that the server stored. Every registration record depends on both, and `ServerSetup` hands them out, but the only way to build a setup from them again was `new_with_key`, which is behind the `test-utils` feature and meant for replaying test vectors. `restore` checks both lengths, refuses a private key that the group does not accept, and computes the public key itself. The constant-time harness runs OPAQUE's logins on a restored setup.
+
+### Changed
+
+- **`pakery-crypto`'s PAKE suites build without `std`.** The `cpace`, `spake2`, `spake2plus` and `opaque` features used to bring the protocol crates in with their default features, and with them `std`, so with `default-features = false` none of the four built for a bare-metal target. CI now checks `pakery-crypto` with every other feature on for `thumbv7em-none-eabihf`.
+- **The five error types implement `core::error::Error` with and without `std`**, as `VoprfError` already did. With `std` it is the same trait as before.
+- **`DhGroup::public_key_from_private` rejects a zero key** as `InvalidInput`, on both groups. It used to return the encoding of the identity, which on P-256 is a single byte. No protocol called this function, and `diffie_hellman` rejected both a zero key and such a public key before.
+
+### Fixed
+
+These are hardening fixes. None changes the result of a run on valid input.
+
+- **CPace wipes the temporaries that hold the password and `K`**: the generator string, the input to its hash, and the transcript that the session key is derived from, whose growing buffers were also freed unwiped ([#48](https://github.com/djx-y-z/pakery/pull/48)).
+- **SPAKE2 and SPAKE2+ build their transcripts in one allocation that is wiped.** Appending to a growing buffer left copies of SPAKE2's `K` and of SPAKE2+'s `Z` and `V` in freed memory.
+- **SPAKE2's and SPAKE2+'s secret scalars are passed by reference**, and the ephemeral ones are wiped once the state, which wipes itself, has its copy. The SPAKE2+ verifier's `y` was dropped without being wiped.
+- **The MAC that a peer's tag is compared with is wiped.** After a mismatch it is a valid tag that the peer did not have. This covers `Mac::verify` and the OPAQUE client; OPAQUE's server also wipes its serialized copies of the credential response and the envelope.
+- **`pakery-crypto` passes secret scalars and points to multiplications by reference.** By value, each call got a copy that no code could wipe. The operations are the same constant-time ones. The RFC 9497 modes also hold a server key in `Zeroizing` while it is generated, derived or parsed.
+- **OPAQUE's client validates the server's public key at registration**, as RFC 9807 Sections 5 and 10.7 require. `ClientRegistrationState::finish` used to return a record and an export key for an invalid one, and every later login failed.
+- **A state wiped with `zeroize()` no longer accepts an empty MAC.** The SPAKE2+ verifier, the OPAQUE server and SPAKE2's `verify_peer_confirmation` compared the peer's MAC with the wiped, empty one. Only a caller that went on using a state after wiping it could get there.
+- **The base-mode OPRF's `client_blind` refuses two kinds of input it used to blind**: one that hashes to the identity, as RFC 9497 Section 3.3.1 requires, although none is known; and one over 65535 bytes, the RFC's limit (Section 1.2), which only `finalize` refused, after the round trip.
+- **CPace works with a hash longer than the group needs.** The generator is computed from the first `2 * FIELD_SIZE_BYTES` bytes, as in Section 8.3 of the draft; before, a suite of one's own with such a hash could not start. The suites in `pakery-crypto` have none.
+- **zeroize 1.9.1 is required.** Up to 1.9.0, `{:?}` on a `Zeroizing` prints what it holds, and the crypto traits return key material in it.
+- **What is still left unwiped.** Wiping is best effort, as `SECURITY.md` says. Among what is left are the group elements the protocol crates hold (`CpaceGroup` does not require `Zeroize` of its element type), the `CtOption` that a parse or an inversion returns, buffers local to the hash and MAC crates, moved-from values and spilled registers.
+
+### Fixed (documentation)
+
+- Each protocol crate lists what its specification leaves to the application: that a CPace or SPAKE2 result says nothing about the password until the key is confirmed, how to name the parties, what CPace's symmetric mode needs, how to choose an OPAQUE `credential_id`, that registering an existing OPAQUE client again answers a password guess.
+- The SPAKE2 and SPAKE2+ examples hash the password with Argon2id. They used a single SHA-512.
+- `pakery-opaque`'s README says which secrets a server has to store, and the first example in the repository's README says that a CPace run does not prove the password.
+- The copyright line of the MIT licence names the project, not the workspace's old name, and 2026, the year of the first commit, instead of 2024.
+
+### Notes
+
+- These fixes were checked by measurement as well as by reading: with an allocator that keeps every block that is freed, and by reading back the dead stack of an optimized aarch64 build. After a run of CPace, SPAKE2 or SPAKE2+, no freed heap block holds the password or a shared secret any more.
+- Since `0.6.2`, the repository has also gained the following. None of it is shipped code.
+  - `ci/check-graph-exclude.py`, which fails if a published crate comes to depend on a version that `deny.toml` takes out of its checks as test-only.
+  - A check that all three lockfiles match their manifests.
+  - cargo-deny fails on an unmaintained crate anywhere in the graph again. cargo-deny 0.22 had narrowed the default to direct dependencies.
+  - A release is packaged and built in a job that does not have the crates.io token, and waits for the constant-time run, the security audit and the fuzz smoke run of the tagged commit too.
+  - The check of the Valgrind suppressions also reads the symbols of the harness it runs on, and the check of the READMEs fails on an install snippet it cannot read.
+  - An issue is opened when a scheduled constant-time, audit or mutation run fails.
+  - `CONTRIBUTING.md` says how a pull request from a fork is run, reviewed and merged.
+- crabgrind 0.6 replaces 0.4 behind the private constant-time test feature. `--all-features` builds no longer need libclang.
+- All three lockfiles are refreshed.
+
 ## [0.6.2] - 2026-10-26
 
 Maintenance release. It raises the minimum supported Rust version to `1.88`; wipes more secret material in `pakery-crypto` — the SHA-2 and BLAKE2b hasher states, Argon2id's block array and argon2's own copies of H0 and the final block, the secret scalars and points its base-mode OPRF and Diffie-Hellman code computes with, and a set of stack temporaries; keeps ristretto255's base-mode secret scalars secret through their parse, so that the constant-time harness now checks every multiplication by them, as it has checked P-256's since `0.6.1`; and has `pakery-opaque`'s exported building blocks run the compile-time length checks that its protocol entry points run.
