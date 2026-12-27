@@ -41,8 +41,9 @@ impl<C: Spake2Ciphersuite> PartyA<C> {
         aad: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<(Vec<u8>, PartyAState<C>), Spake2Error> {
-        let x = C::Group::random_scalar(rng);
-        Self::start_inner(w.clone(), x, identity_a, identity_b, aad)
+        // Only the state keeps the scalars: this copy is wiped here.
+        let x = Zeroizing::new(C::Group::random_scalar(rng));
+        Self::start_inner(w, &x, identity_a, identity_b, aad)
     }
 
     /// Start with a deterministic scalar (for testing).
@@ -60,12 +61,12 @@ impl<C: Spake2Ciphersuite> PartyA<C> {
         identity_b: &[u8],
         aad: &[u8],
     ) -> Result<(Vec<u8>, PartyAState<C>), Spake2Error> {
-        Self::start_inner(w.clone(), x.clone(), identity_a, identity_b, aad)
+        Self::start_inner(w, x, identity_a, identity_b, aad)
     }
 
     fn start_inner(
-        w: <C::Group as CpaceGroup>::Scalar,
-        x: <C::Group as CpaceGroup>::Scalar,
+        w: &<C::Group as CpaceGroup>::Scalar,
+        x: &<C::Group as CpaceGroup>::Scalar,
         identity_a: &[u8],
         identity_b: &[u8],
         aad: &[u8],
@@ -74,8 +75,8 @@ impl<C: Spake2Ciphersuite> PartyA<C> {
         let m = C::Group::from_bytes(C::M_BYTES)?;
 
         // pA = x*G + w*M
-        let x_g = C::Group::basepoint_mul(&x);
-        let w_m = m.scalar_mul(&w);
+        let x_g = C::Group::basepoint_mul(x);
+        let w_m = m.scalar_mul(w);
         let pa = x_g.add(&w_m);
 
         let pa_bytes = pa.to_bytes();
@@ -83,8 +84,8 @@ impl<C: Spake2Ciphersuite> PartyA<C> {
         pakery_core::ct::declassify(&pa_bytes);
 
         let state = PartyAState {
-            x,
-            w,
+            x: x.clone(),
+            w: w.clone(),
             pa_bytes: pa_bytes.clone(),
             identity_a: identity_a.to_vec(),
             identity_b: identity_b.to_vec(),

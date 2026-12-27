@@ -74,7 +74,9 @@ impl<C: Spake2PlusCiphersuite> Verifier<C> {
         id_verifier: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<(Vec<u8>, Vec<u8>, VerifierState), Spake2PlusError> {
-        let y = C::Group::random_scalar(rng);
+        // Nothing keeps the ephemeral scalar past this call, so it is wiped
+        // here, on every path out.
+        let y = Zeroizing::new(C::Group::random_scalar(rng));
         Self::start_inner(
             share_p_bytes,
             w0,

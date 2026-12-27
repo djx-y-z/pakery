@@ -44,18 +44,27 @@ pub fn build_transcript(
     v: &[u8],
     w0: &[u8],
 ) -> Zeroizing<Vec<u8>> {
-    let mut tt = Vec::new();
-    append_lv(&mut tt, context);
-    append_lv(&mut tt, id_prover);
-    append_lv(&mut tt, id_verifier);
-    append_lv(&mut tt, m);
-    append_lv(&mut tt, n);
-    append_lv(&mut tt, share_p);
-    append_lv(&mut tt, share_v);
-    append_lv(&mut tt, z);
-    append_lv(&mut tt, v);
-    append_lv(&mut tt, w0);
-    Zeroizing::new(tt)
+    let fields = [
+        context,
+        id_prover,
+        id_verifier,
+        m,
+        n,
+        share_p,
+        share_v,
+        z,
+        v,
+        w0,
+    ];
+    // Z, V and w0 are secret, so the buffer is allocated once, at its final
+    // size: one that grows is freed unwiped, with Z and V already in it.
+    let len: usize = fields.iter().map(|field| 8 + field.len()).sum();
+    let mut tt = Zeroizing::new(Vec::with_capacity(len));
+    for field in fields {
+        append_lv(&mut tt, field);
+    }
+    debug_assert_eq!(tt.len(), len, "the transcript buffer was mis-sized");
+    tt
 }
 
 #[cfg(test)]

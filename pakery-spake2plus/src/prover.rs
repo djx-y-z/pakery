@@ -92,8 +92,9 @@ impl<C: Spake2PlusCiphersuite> Prover<C> {
         id_verifier: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<(Vec<u8>, ProverState<C>), Spake2PlusError> {
-        let x = C::Group::random_scalar(rng);
-        Self::start_inner(w0.clone(), w1.clone(), x, context, id_prover, id_verifier)
+        // Only the state keeps the scalars: this copy is wiped here.
+        let x = Zeroizing::new(C::Group::random_scalar(rng));
+        Self::start_inner(w0, w1, &x, context, id_prover, id_verifier)
     }
 
     /// Start with a deterministic scalar (for testing).
@@ -112,20 +113,13 @@ impl<C: Spake2PlusCiphersuite> Prover<C> {
         id_prover: &[u8],
         id_verifier: &[u8],
     ) -> Result<(Vec<u8>, ProverState<C>), Spake2PlusError> {
-        Self::start_inner(
-            w0.clone(),
-            w1.clone(),
-            x.clone(),
-            context,
-            id_prover,
-            id_verifier,
-        )
+        Self::start_inner(w0, w1, x, context, id_prover, id_verifier)
     }
 
     fn start_inner(
-        w0: <C::Group as CpaceGroup>::Scalar,
-        w1: <C::Group as CpaceGroup>::Scalar,
-        x: <C::Group as CpaceGroup>::Scalar,
+        w0: &<C::Group as CpaceGroup>::Scalar,
+        w1: &<C::Group as CpaceGroup>::Scalar,
+        x: &<C::Group as CpaceGroup>::Scalar,
         context: &[u8],
         id_prover: &[u8],
         id_verifier: &[u8],
@@ -134,8 +128,8 @@ impl<C: Spake2PlusCiphersuite> Prover<C> {
         let m = C::Group::from_bytes(C::M_BYTES)?;
 
         // shareP = x*G + w0*M
-        let x_g = C::Group::basepoint_mul(&x);
-        let w0_m = m.scalar_mul(&w0);
+        let x_g = C::Group::basepoint_mul(x);
+        let w0_m = m.scalar_mul(w0);
         let share_p = x_g.add(&w0_m);
 
         let share_p_bytes = share_p.to_bytes();
@@ -143,9 +137,9 @@ impl<C: Spake2PlusCiphersuite> Prover<C> {
         pakery_core::ct::declassify(&share_p_bytes);
 
         let state = ProverState {
-            x,
-            w0,
-            w1,
+            x: x.clone(),
+            w0: w0.clone(),
+            w1: w1.clone(),
             share_p_bytes: share_p_bytes.clone(),
             context: context.to_vec(),
             id_prover: id_prover.to_vec(),
