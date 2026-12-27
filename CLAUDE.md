@@ -9,12 +9,14 @@
 | Crate | Role |
 |-------|------|
 | `pakery-core` | Shared traits (`Hash`, `Kdf`, `Mac`, `CpaceGroup`, `DhGroup`, `Oprf`, `Ksf`), error types, encoding utils |
-| `pakery-cpace` | CPace balanced PAKE (draft-irtf-cfrg-cpace) |
+| `pakery-cpace` | CPace balanced PAKE (draft-irtf-cfrg-cpace-21) |
 | `pakery-opaque` | OPAQUE augmented PAKE (RFC 9807) |
 | `pakery-spake2` | SPAKE2 balanced PAKE (RFC 9382) |
 | `pakery-spake2plus` | SPAKE2+ augmented PAKE (RFC 9383) |
-| `pakery-crypto` | Concrete crypto implementations (Ristretto255, P-256) |
-| `pakery-tests` | Integration tests with RFC test vectors |
+| `pakery-crypto` | Concrete crypto implementations (Ristretto255, P-256), the RFC 9497 VOPRF and POPRF, ready-made suites |
+| `pakery-tests` | Integration tests: RFC vectors, property, negative, differential and constant-time tests (not published) |
+
+Outside the workspace: `fuzz/` (cargo-fuzz targets) and `dudect/` (timing benches) are workspaces of their own, each with its own lockfile. `ci/` holds the scripts CI runs; most of the gates have break-tests (`ci/test-*.py`), which run first. `SECURITY_TESTING.md` describes every test layer and why it is there.
 
 ## Key conventions
 
@@ -23,13 +25,14 @@
 - All public API must maintain `no_std` compatibility
 - Test against RFC test vectors where available
 - Lockstep versioning: all crates share a single version from root `Cargo.toml`
+- Three lockfiles: after a change to a dependency or a version, refresh `fuzz/Cargo.lock` and `dudect/Cargo.lock` too; CI fails if one falls behind its manifests
 
 ## Security conventions
 
 ### Secret material ownership
 
 - Core traits (`Kdf`, `DhGroup`, `Oprf`, `Ksf`) return `Zeroizing<Vec<u8>>` for secret material (keys, PRKs, OPRF outputs). This makes the API safe-by-default — callers get automatic zeroization without manual wrapping.
-- Public keys and MAC tags are **not** wrapped in `Zeroizing` — they are not secret.
+- Public keys and the MAC tags a party sends are **not** wrapped in `Zeroizing` — they are not secret. A tag computed to compare the peer's with is: whoever has it can answer in the peer's place. Wipe it, and declassify only the result of the comparison.
 - `SharedSecret` has `#[derive(ZeroizeOnDrop)]` and redacted `Debug` output. Equality uses `ConstantTimeEq`.
 
 ### Zeroization rules
@@ -74,7 +77,10 @@ cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all -- --check
 RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps
+python3 ci/check-docs.py   # README claims, install snippets, every example
 ```
+
+CONTRIBUTING.md has the rest: the supply-chain checks, the break-tests in `ci/`, the lockfiles. A plain `cargo deny check` fails by design.
 
 ## Commit style
 
@@ -82,6 +88,8 @@ RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps
 feat(crate): description
 fix(crate): description
 ```
+
+The other types in use are `test`, `docs`, `ci`, `deps` and `release`. The commits and pull requests you make carry no tool attribution: no `Co-Authored-By` trailer for an AI tool, no "Generated with" line. CONTRIBUTING.md, "Writing about where a change came from", says what does not belong in a message.
 
 ## Language
 
