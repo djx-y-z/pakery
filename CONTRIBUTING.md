@@ -6,11 +6,17 @@ Thank you for considering contributing to pakery!
 
 1. Fork the repository and clone it locally
 2. Install Rust 1.88+ via [rustup](https://rustup.rs/)
-3. Enable the pre-commit hook:
+3. Install the pre-commit hook:
 
 ```bash
-git config core.hooksPath .githooks
+cp .githooks/pre-commit .git/hooks/
 ```
+
+Copy it rather than pointing `core.hooksPath` at `.githooks`: git would then run
+whatever hooks the checked-out branch contains, so checking out somebody else's
+pull request could run code from it. If you have set it, also run
+`git config --unset core.hooksPath`: git ignores `.git/hooks` as long as it is
+set.
 
 4. Run the test suite to make sure everything works:
 
