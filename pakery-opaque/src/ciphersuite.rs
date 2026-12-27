@@ -70,8 +70,8 @@ pub trait OpaqueCiphersuite: Sized + 'static {
 ///
 /// Called first by every exported function that takes no `self` and is
 /// generic over a `C: OpaqueCiphersuite`: the protocol entry points
-/// (`ServerSetup::new` and `new_with_key`, and the registration and login
-/// `start` functions), and the building blocks the crate also exports (the
+/// (`ServerSetup::new`, `restore` and `new_with_key`, and the registration and
+/// login `start` functions), and the building blocks the crate also exports (the
 /// `oprf`, `envelope` and `key_derivation` functions, the message parsers
 /// and the two `size` functions). So the check runs whenever a suite is
 /// monomorphized through any of them, and `every_entry_point_asserts_lengths`
@@ -359,6 +359,6 @@ mod tests {
                  without the assert: drop the row"
             );
         }
-        assert_eq!(checked, 30, "expected 30 entry points, found {checked}");
+        assert_eq!(checked, 31, "expected 31 entry points, found {checked}");
     }
 }

@@ -115,6 +115,17 @@ let server_session_key = server_state.finish(&ke3).unwrap();
 assert_eq!(client_session_key, server_session_key);
 ```
 
+## Keeping the server setup
+
+Every registration record depends on the `ServerSetup` it was made with. Store
+`setup.oprf_seed()` and `setup.private_key()`, and bring the setup back with
+`ServerSetup::restore` when the server starts. With a new setup, no registered
+client can log in.
+
+Keep both apart from the records, and better protected. Whoever has the seed can
+test password guesses offline against any registered client, without its record:
+the KE2 that the server sends to anyone who asks is enough.
+
 ## Logins for unknown clients
 
 A server that answers a login differently when the client has no record tells

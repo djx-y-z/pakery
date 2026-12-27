@@ -59,8 +59,67 @@ impl<C: OpaqueCiphersuite> ServerSetup<C> {
         // ctgrind: the OPRF seed is the server's long-term secret.
         pakery_core::ct::mark_secret(&oprf_seed);
 
-        let (mut server_private_key, server_public_key) = C::Dh::generate_keypair(rng)?;
+        let (server_private_key, server_public_key) = C::Dh::generate_keypair(rng)?;
+        Self::with_fake_record(oprf_seed, server_private_key, server_public_key, rng)
+    }
 
+    /// Restore a setup from the two secrets a server stored:
+    /// [`oprf_seed`](Self::oprf_seed) and [`private_key`](Self::private_key).
+    ///
+    /// Both have to be kept for as long as the registration records are in use:
+    /// with another OPRF seed or another keypair, no registered client can log
+    /// in. Keep them apart from the records, and better protected. Whoever has
+    /// the seed can test password guesses offline against any registered
+    /// client, without its record: the KE2 that the server sends to anyone who
+    /// asks is enough.
+    ///
+    /// The public key is computed from the private key, so the two cannot
+    /// disagree. If it is known, compare it with
+    /// [`public_key`](Self::public_key): on P-256 both secrets have 32 bytes,
+    /// and swapped ones can give a setup too, with another keypair. The record
+    /// behind
+    /// [`ServerLogin::start_fake`](crate::ServerLogin::start_fake) is drawn
+    /// anew; it never reaches a client, so nothing needs to be stored for it.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidInput`](crate::OpaqueError::InvalidInput) if either value has
+    /// the wrong length, or if the private key is not one that the group
+    /// accepts.
+    pub fn restore(
+        oprf_seed: &[u8],
+        server_private_key: &[u8],
+        rng: &mut impl CryptoRng,
+    ) -> Result<Self, crate::OpaqueError> {
+        crate::ciphersuite::assert_lengths::<C>();
+        if oprf_seed.len() != C::NH {
+            return Err(crate::OpaqueError::InvalidInput(
+                "OPRF seed has the wrong length",
+            ));
+        }
+        if server_private_key.len() != C::NSK {
+            return Err(crate::OpaqueError::InvalidInput(
+                "server private key has the wrong length",
+            ));
+        }
+        // ctgrind: the server's long-term secrets.
+        pakery_core::ct::mark_secret(oprf_seed);
+        pakery_core::ct::mark_secret(server_private_key);
+        let server_public_key = C::Dh::public_key_from_private(server_private_key)?;
+        Self::with_fake_record(
+            Zeroizing::new(oprf_seed.to_vec()),
+            Zeroizing::new(server_private_key.to_vec()),
+            server_public_key,
+            rng,
+        )
+    }
+
+    fn with_fake_record(
+        mut oprf_seed: Zeroizing<Vec<u8>>,
+        mut server_private_key: Zeroizing<Vec<u8>>,
+        server_public_key: Vec<u8>,
+        rng: &mut impl CryptoRng,
+    ) -> Result<Self, crate::OpaqueError> {
         // The private key is dropped here, so nobody holds it.
         let (_, fake_client_public_key) = C::Dh::generate_keypair(rng)?;
         let mut fake_masking_key = vec![0u8; C::NH];

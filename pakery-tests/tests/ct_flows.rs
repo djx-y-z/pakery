@@ -1,10 +1,9 @@
 //! Constant-time verification harness (ctgrind pattern, roadmap item 6).
 //!
 //! Runs full protocol flows for all four PAKEs and for the RFC 9497 VOPRF /
-//! POPRF, plus the one `DhGroup` function OPAQUE's flows leave out
-//! (`public_key_from_private`), on both groups, with secret material marked
-//! *undefined* for Valgrind memcheck (via `pakery_core::ct`, wired up by the
-//! `__ctgrind` feature). Under
+//! POPRF, and `DhGroup::public_key_from_private` by itself, on both groups,
+//! with secret material marked *undefined* for Valgrind memcheck (via
+//! `pakery_core::ct`, wired up by the `__ctgrind` feature). Under
 //! `valgrind --track-origins=yes --error-exitcode=99` any secret-dependent
 //! branch or memory index in the compiled artifact — including what LLVM
 //! makes of `subtle` in release mode — surfaces as a memcheck error.
@@ -325,6 +324,10 @@ fn opaque_flow<C: pakery_opaque::OpaqueCiphersuite>(seed: u64) {
         .finish(&response, b"server", b"client", &mut rng)
         .unwrap();
 
+    // The server restarts: the setup comes back from the secrets it stored.
+    let setup =
+        ServerSetup::<C>::restore(setup.oprf_seed(), setup.private_key(), &mut rng).unwrap();
+
     // Login (happy path).
     let (ke1, client_state) = ClientLogin::<C>::start(&password, &mut rng).unwrap();
     let (ke2, server_state) = ServerLogin::<C>::start(
@@ -394,10 +397,10 @@ fn ct_opaque_p256() {
     opaque_flow::<pakery_crypto::OpaqueP256>(10);
 }
 
-/// `DhGroup::public_key_from_private`, which no OPAQUE flow calls, on a
-/// secret key: the key is marked here as well as through `generate_keypair`'s
-/// seed, and the public key it rebuilds must be the one `generate_keypair`
-/// returned. Both groups keep the scalar tainted through the parse.
+/// `DhGroup::public_key_from_private` on a secret key: the key is marked here
+/// as well as through `generate_keypair`'s seed, and the public key it rebuilds
+/// must be the one `generate_keypair` returned. Both groups keep the scalar
+/// tainted through the parse.
 fn dh_public_key_flow<D: DhGroup>(seed: u64) {
     let mut rng = ChaCha20Rng::seed_from_u64(seed);
     let (sk, pk) = D::generate_keypair(&mut rng).unwrap();
