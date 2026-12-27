@@ -332,6 +332,7 @@ dependencies = [
 name = "pakery-core"
 version = "0.6.2"
 dependencies = [
+ "cc",
  "pkg-config",
  "rand_core",
  "rustversion",

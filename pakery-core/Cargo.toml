@@ -36,16 +36,18 @@ zeroize = { workspace = true }
 zeroize_derive = { workspace = true }
 subtle = { workspace = true }
 rand_core = { workspace = true }
-crabgrind = { version = "0.4.0", optional = true }
+crabgrind = { version = "0.6.0", optional = true }
 
 # Never built (`cfg(any())` is always false): these entries only lift the
 # `-Z minimal-versions` resolution of crabgrind's build-dependency tree past
-# under-declared minimums whose floor versions no longer compile or lack APIs
-# its build.rs uses (pkg-config < 0.3.18 has no `print_system_cflags`;
-# rustversion < 1.0.15 lacks the `cfg!` form used). Verified empirically
-# 2026-07-06 for crabgrind 0.3.1; 0.4.0's build.rs makes the same two calls
-# and declares the same minimums (`pkg-config = "0.3"`, `rustversion =
-# "1.0"`). Drop when crabgrind fixes its declared minimums.
+# under-declared minimums (`cc = "1"`, `pkg-config = "0.3"`, `rustversion =
+# "1.0"`) that lack APIs its build.rs uses. Each is the lowest version
+# crabgrind 0.6.0's build.rs compiles with, measured 2026-12-26 by building
+# it against the versions around each floor:
+#   - cc 1.2.21 has no `Build::flags`;
+#   - pkg-config 0.3.15 has no `Config::print_system_cflags`;
+#   - rustversion 1.0.5 has no `cfg!`.
+# Drop when crabgrind fixes its declared minimums.
 #
 # Dependabot reads them as ordinary requirements and opens PRs raising them to
 # the newest release. Close those; never merge one. The version here is a
@@ -55,5 +57,6 @@ crabgrind = { version = "0.4.0", optional = true }
 # correct if a *new* floor has been measured, which is a source change, not a
 # version bump.
 [target.'cfg(any())'.dependencies]
-pkg-config = "0.3.18"
-rustversion = "1.0.15"
+cc = "1.2.22"
+pkg-config = "0.3.16"
+rustversion = "1.0.6"
