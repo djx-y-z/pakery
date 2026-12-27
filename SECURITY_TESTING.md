@@ -53,6 +53,8 @@ point back to.
   commands and the reasoning. Two versions with advisories that only
   `pakery-tests` pulls in are taken out of both graphs, and
   `ci/check-graph-exclude.py` fails if a published crate ever reaches one.
+  `scheduled-failure.yml` opens an issue when a cron run of the audit, of the
+  constant-time check or of the mutation tests does not pass.
 - Code-level: `#![forbid(unsafe_code)]` everywhere, `subtle::ct_eq` on all
   secret comparisons, `zeroize` discipline, exact-length guards on all 8 OPAQUE
   `deserialize` fns, identity-point rejection after every DH/scalar-mult.
