@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # publish.yml waits for this
+  workflow_call:
 
 permissions:
   contents: read

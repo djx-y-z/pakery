@@ -16,6 +16,8 @@ on:
   schedule:
     - cron: "47 4 * * *"
   workflow_dispatch:
+  # publish.yml waits for this
+  workflow_call:
 
 # Least privilege: this workflow only checks out and runs Valgrind; it never
 # uses the token to write issues or upload artifacts.

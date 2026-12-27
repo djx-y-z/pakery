@@ -13,10 +13,21 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # What a push to `main` runs, on the tagged commit.
+  # What a push to `main` runs, on the tagged commit. All of it: a release must
+  # not go out while the constant-time run, the audit or the fuzz run of the
+  # same commit is red.
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+  ct:
+    name: CT
+    uses: ./.github/workflows/ct.yml
+  audit:
+    name: Security audit
+    uses: ./.github/workflows/audit.yml
+  fuzz:
+    name: Fuzz
+    uses: ./.github/workflows/fuzz.yml
 
   # Builds what is about to be published, without a secret in reach: a build
   # runs the build scripts and proc macros of every dependency. All six crates
@@ -56,7 +67,7 @@ jobs:
   # runner's own cargo is enough to pack and upload.
   publish:
     name: Publish to crates.io
-    needs: [ci, package]
+    needs: [ci, ct, audit, fuzz, package]
     runs-on: ubuntu-latest
     environment: crates-io
     steps:

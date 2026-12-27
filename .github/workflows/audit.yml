@@ -8,6 +8,8 @@ on:
   schedule:
     # Run every Monday at 06:00 UTC
     - cron: "0 6 * * 1"
+  # publish.yml waits for this
+  workflow_call:
 
 jobs:
   audit:
