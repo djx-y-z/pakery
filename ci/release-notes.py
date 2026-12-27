@@ -10,7 +10,7 @@ itself. The CHANGELOG entry already *is* the release note; this extracts it.
 Usage:  python3 ci/release-notes.py v0.3.1
 
 Exits non-zero having written nothing to stdout if the version has no section
-or its section is empty. That is deliberate: a release whose notes cannot be
+or its section has nothing but headings. That is deliberate: a release whose notes cannot be
 produced must fail loudly rather than publish an empty body, which is the
 failure this script exists to prevent.
 """
@@ -56,7 +56,7 @@ def main(argv: list[str]) -> int:
     begin = starts[index][0] + 1
     end = starts[index + 1][0] if index + 1 < len(starts) else len(lines)
     body = "\n".join(lines[begin:end]).strip()
-    if not body:
+    if all(not line.strip() or line.startswith("#") for line in body.splitlines()):
         print(
             f"CHANGELOG.md's `## [{version}]` section is empty; refusing to "
             f"publish a release with no notes.",

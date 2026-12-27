@@ -135,6 +135,15 @@ jobs:
       - run: python3 ci/test-check-docs.py
       - run: python3 ci/check-docs.py
 
+  # ci/publish.py and ci/release-notes.py run for real only when a tag is
+  # pushed, and crates.io takes nothing back.
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 ci/test-release.py
+
   # `--all-features` is deliberate: `cargo check --workspace` alone skips every
   # non-default optional feature, so a published, user-reachable feature could
   # silently outrun the declared `rust-version` (argon2 0.6 is edition 2024 /

@@ -167,9 +167,19 @@ All version numbers are centralized in `Cargo.toml` at the workspace root:
 5. Update `CHANGELOG.md` with the new version and changes
 6. Commit, tag with `v<version>`, and push — the publish workflow handles the rest
 
-### Publication order (handled by CI)
+The `docs-check` job also fails if steps 2 and 3 leave a crate requiring the
+previous version of another.
 
-Mirrors `.github/workflows/publish.yml`:
+### What the publish workflow does
+
+`.github/workflows/publish.yml` first runs CI on the tagged commit and builds
+all six crates from their packages, in jobs that have no secrets. Only then
+does `ci/publish.py` upload them, in the one job that has the crates.io token
+and that compiles nothing. If a release stops halfway, re-run the failed job:
+crates that are already on crates.io are skipped, provided they were published
+from the same commit.
+
+The order of publication is the list in `ci/publish.py`:
 
 1. `pakery-core` (no internal dependencies)
 2. `pakery-cpace`, `pakery-opaque`, `pakery-spake2`, `pakery-spake2plus` (depend on `pakery-core`)
