@@ -8,6 +8,7 @@ vectors, property-based tests, and differential testing. Not published.
 | Layer | Files | Runs by default |
 |-------|-------|-----------------|
 | RFC/draft positive vectors | `*_vectors.rs` | yes (`p256` feature for P-256 suites) |
+| OPAQUE logins for an unknown client: RFC fake vectors, equal work | `opaque_unknown_client.rs` | yes (`p256` feature for the P-256 suite) |
 | Negative vectors (official CPace + home-grown sweep) | `negative_vectors.rs`, `cpace*_vectors.rs`, `vectors/negative_vectors.json` | yes |
 | Property-based tests (proptest) | `prop_*.rs` | yes |
 | Differential testing vs opaque-ke | `differential_opaque.rs` | no — `differential` feature |
@@ -90,13 +91,12 @@ registration record, KE1/KE2/KE3), `export_key` (registration and login) and
 `session_key` (client and server side, both implementations — four-way
 equality).
 
-**Not byte-compared:** nothing in the honest flow. The one deliberately
-untested path is fake credentials for unknown users (opaque-ke's
-`password_file: None` vs our `ServerLogin::start_fake`): both sample fresh
-randomness for the fake record by design (ours generates a random fake client
-public key, opaque-ke reuses the long-term `dummy_pk` from `ServerSetup`), so
-their outputs are incomparable by construction. That path is covered by our
-own unit/property/fuzz tests instead.
+**Not byte-compared:** nothing in the honest flow. The one path left out is
+fake credentials for unknown users (opaque-ke's `password_file: None` vs our
+`ServerLogin::start_fake`): each side answers from a fake record of its own,
+with a random masking key that neither API lets a test set, so their outputs
+are incomparable by construction. `opaque_unknown_client.rs` checks that path
+against the RFC's fake vectors instead.
 
 Cases: four fixed deterministic runs (default and explicit identities per
 suite) plus proptest-randomized inputs (16 cases per suite: passwords,

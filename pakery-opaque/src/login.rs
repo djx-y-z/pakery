@@ -341,15 +341,23 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
         )
     }
 
-    /// Generate a fake KE2 for a non-existent credential identifier.
+    /// Generate a fake KE2 for a credential identifier that has no record.
     ///
-    /// Prevents user enumeration by making the server's response
-    /// indistinguishable from a real login (RFC 9807 Section 6.3.2.2).
-    /// The client will always fail at envelope recovery.
+    /// Prevents user enumeration: the response to a login for an unknown
+    /// client looks the same as one for a registered client, and takes the
+    /// same work (RFC 9807 Sections 6.3.2.2 and 10.9). It is
+    /// [`start`](Self::start) run on a fake client record that `setup` was
+    /// created with. The client will always fail at envelope recovery.
     ///
     /// `server_identity` and `client_identity` should match those used in
     /// [`start`](Self::start) so that the preamble structure is identical.
     /// Pass empty slices to use the default identity (the public key).
+    ///
+    /// The rest is up to the caller. A KE3 that arrives after a fake KE2 has
+    /// to be rejected as a wrong one is. And looking the client up should take
+    /// as long when there is no record as when there is one; for that the RFC
+    /// recommends storing a fake record with the real ones. A server that does
+    /// so passes it to [`start`](Self::start) and does not need this function.
     #[allow(clippy::too_many_arguments)]
     pub fn start_fake(
         setup: &ServerSetup<C>,
@@ -361,95 +369,19 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
         rng: &mut impl CryptoRng,
     ) -> Result<KE2, OpaqueError> {
         crate::ciphersuite::assert_lengths::<C>();
-        // 1. OPRF evaluate (deterministic from oprf_seed + credential_id)
-        let oprf_key = oprf::derive_oprf_key::<C>(setup.oprf_seed(), credential_id)?;
-        let evaluated_message = oprf::oprf_server_evaluate::<C>(&oprf_key, &ke1.blinded_message)?;
-
-        // 2. Random masking nonce
-        let mut masking_nonce = vec![0u8; C::NN];
-        rng.fill_bytes(&mut masking_nonce);
-
-        // 3. Random masked response (indistinguishable from real XOR-encrypted data)
-        let cred_resp_size = CredentialResponse::size::<C>();
-        let mut masked_response = vec![0u8; cred_resp_size];
-        rng.fill_bytes(&mut masked_response);
-
-        // 4. Server ephemeral keypair
-        let mut server_nonce = vec![0u8; C::NN];
-        rng.fill_bytes(&mut server_nonce);
-        let mut server_eph_seed = Zeroizing::new(vec![0u8; C::NSEED]);
-        rng.fill_bytes(&mut server_eph_seed);
-        let (server_eph_sk, server_eph_pk) = C::Dh::derive_keypair(&server_eph_seed)?;
-
-        // 5. Generate a fake client public key (random valid point)
-        let (_, fake_client_pk) = C::Dh::generate_keypair(rng)?;
-
-        // 6. Resolve identities for preamble (same logic as start_inner)
-        let client_id_for_preamble: &[u8] = if client_identity.is_empty() {
-            &fake_client_pk
-        } else {
-            client_identity
-        };
-        let server_id_for_preamble: &[u8] = if server_identity.is_empty() {
-            setup.public_key()
-        } else {
-            server_identity
-        };
-
-        // 7. TripleDH from server perspective (using fake client key for dh3)
-        let ikm = triple_dh_ikm::<C>(
-            &server_eph_sk,
-            &ke1.client_keyshare,
-            setup.private_key(),
-            &ke1.client_keyshare,
-            &server_eph_sk,
-            &fake_client_pk,
-        )?;
-
-        // 8. Build preamble and derive keys
-        let inner_ke2 = compute_inner_ke2(
-            &evaluated_message,
-            &masking_nonce,
-            &masked_response,
-            &server_nonce,
-            &server_eph_pk,
-        );
-        let ke1_bytes = ke1.serialize();
-        let preamble = build_preamble(
+        // One code path for both, so that no later change to `start` can make
+        // the two take different time again.
+        let (ke2, _state) = Self::start(
+            setup,
+            setup.fake_record(),
+            ke1,
+            credential_id,
             context,
-            client_id_for_preamble,
-            &ke1_bytes,
-            server_id_for_preamble,
-            &inner_ke2,
+            server_identity,
+            client_identity,
+            rng,
         )?;
-
-        let (km2, km3, _) = derive_keys::<C>(&ikm, &preamble)?;
-
-        // 9. Compute server MAC
-        let preamble_hash = C::Hash::digest(&preamble);
-        let server_mac = C::Mac::mac(&km2, &preamble_hash)?;
-        // ctgrind: the server MAC goes on the wire — public once sent.
-        pakery_core::ct::declassify(&server_mac);
-
-        // 10. Compute dummy expected_client_mac to equalize timing with start_inner.
-        // Without this, start_fake is 1 Hash + 1 MAC cheaper, enabling user
-        // enumeration via response-time analysis.
-        let mut transcript2_input =
-            Zeroizing::new(Vec::with_capacity(preamble.len() + server_mac.len()));
-        transcript2_input.extend_from_slice(&preamble);
-        transcript2_input.extend_from_slice(&server_mac);
-        let transcript2_hash = C::Hash::digest(&transcript2_input);
-        // Wiped like the real one, which `ServerLoginState` wipes on drop.
-        drop(Zeroizing::new(C::Mac::mac(&km3, &transcript2_hash)?));
-
-        Ok(KE2 {
-            evaluated_message,
-            masking_nonce,
-            masked_response,
-            server_nonce,
-            server_keyshare: server_eph_pk,
-            server_mac,
-        })
+        Ok(ke2)
     }
 
     #[allow(clippy::too_many_arguments)]

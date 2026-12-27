@@ -38,10 +38,11 @@
 //!
 //! Not byte-compared: nothing in the honest flow. The only opaque-ke behaviour
 //! we deliberately do not differential-test is the fake-credentials path
-//! (`ServerLogin` with `password_file: None` vs our `start_fake`): both sample
-//! *fresh* randomness for the fake record by design, ours generates a random
-//! fake client public key while opaque-ke uses the long-term `dummy_pk` from
-//! `ServerSetup`, so their outputs are incomparable by construction.
+//! (`ServerLogin` with `password_file: None` vs our `start_fake`): each side
+//! answers from a fake record of its own, with a random masking key that
+//! neither API lets a test set, so their outputs are incomparable by
+//! construction. `opaque_unknown_client.rs` checks that path against the RFC's
+//! fake vectors instead.
 //!
 //! # KSF coverage
 //!

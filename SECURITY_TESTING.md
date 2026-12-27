@@ -25,13 +25,19 @@ point back to.
   | CPace | draft-21 App. B.3 | none -- suite deviates from the draft |
   | SPAKE2 | none -- not an RFC 9382 suite | RFC 9382 App. B |
   | SPAKE2+ | none -- not an RFC 9383 suite | RFC 9383 App. C.1 |
-  | OPAQUE | RFC 9807 App. C.1.1/C.1.2 | RFC 9807 App. C.1.5/C.1.6 |
+  | OPAQUE | RFC 9807 App. C.1.1/C.1.2, C.2.1 | RFC 9807 App. C.1.5/C.1.6, C.2.3 |
 
   The RFC 9497 VOPRF and POPRF, added in `0.6.1`, have vectors for both
   suites and both modes (App. A.1.2/A.1.3, A.3.2/A.3.3, batch vectors
   included). They run as unit tests in pakery-crypto, through the public
   types, except the "Proof" bytes: the proof nonce is hedged, so those are
   checked through a test-only entry that takes the vectors' nonce.
+- OPAQUE's answer to a login for an unknown client
+  (`tests/opaque_unknown_client.rs`): the RFC's fake vectors, C.2.x in the table
+  above, and a check that `ServerLogin::start_fake` makes the same primitive
+  calls and RNG draws, with the same input lengths and in the same order, as
+  `ServerLogin::start`. The second is what keeps response times from telling
+  which clients exist, and it does not depend on a clock.
 - CI: test, tests without `std` (the unit tests of `pakery-core` and the four
   protocol crates), clippy `-D warnings`, fmt, doc, MSRV (1.88), no_std
   (thumbv7em), wasm, feature-combinations (each also running `pakery-crypto`'s
@@ -138,8 +144,8 @@ one too; see the next section.)
 - **Coverage:** both suites, full registration + login on identical
   deterministic inputs, **byte-compared** — all six messages, registration
   record, export_key, session_key. Only the fake-credentials path is not
-  differential-tested (both sides sample fresh randomness by design). Limits
-  documented in `pakery-tests/README.md`.
+  differential-tested (each side answers from a fake record of its own, which
+  a test cannot set). Limits documented in `pakery-tests/README.md`.
 - **KSF coverage, and why it is called out.** Through `0.4.0` every case ran
   the identity KSF on both sides, and the `0.3.0` / `0.4.0` changelogs cited
   this suite as the evidence for cross-implementation agreement. Substituting
