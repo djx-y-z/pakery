@@ -3,6 +3,7 @@
 use crate::error::PakeError;
 use alloc::vec::Vec;
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 /// A message authentication code.
 pub trait Mac {
@@ -19,7 +20,9 @@ pub trait Mac {
 
     /// Verify a MAC tag in constant time.
     fn verify(key: &[u8], msg: &[u8], tag: &[u8]) -> Result<(), PakeError> {
-        let computed = Self::mac(key, msg)?;
+        // Wiped, unlike a tag that is sent: after a mismatch this is the valid
+        // tag for `msg`, which the peer did not have.
+        let computed = Zeroizing::new(Self::mac(key, msg)?);
         // ctgrind: the verification outcome is a public accept/reject
         // decision; the comparison itself stays constant-time.
         if crate::ct::declassify_choice(computed.ct_eq(tag)) {

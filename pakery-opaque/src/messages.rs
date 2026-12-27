@@ -5,7 +5,7 @@ use core::fmt;
 
 use crate::ciphersuite::OpaqueCiphersuite;
 use crate::OpaqueError;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 /// Client's first registration message containing the blinded password.
 #[derive(Clone)]
@@ -120,7 +120,7 @@ pub struct RegistrationRecord {
 impl RegistrationRecord {
     /// Serialize to bytes.
     pub fn serialize(&self) -> Vec<u8> {
-        let env = self.envelope.serialize();
+        let env = Zeroizing::new(self.envelope.serialize());
         let mut out =
             Vec::with_capacity(self.client_public_key.len() + self.masking_key.len() + env.len());
         out.extend_from_slice(&self.client_public_key);
@@ -213,7 +213,7 @@ impl CredentialResponse {
 
     /// Serialize to bytes.
     pub fn serialize(&self) -> Vec<u8> {
-        let env = self.envelope.serialize();
+        let env = Zeroizing::new(self.envelope.serialize());
         let mut out = Vec::with_capacity(self.server_public_key.len() + env.len());
         out.extend_from_slice(&self.server_public_key);
         out.extend_from_slice(&env);

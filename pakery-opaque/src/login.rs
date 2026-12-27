@@ -225,7 +225,9 @@ impl<C: OpaqueCiphersuite> ClientLoginState<C> {
 
         // 7. Verify server MAC (compute once, verify via constant-time comparison)
         let preamble_hash = C::Hash::digest(&preamble);
-        let expected_server_mac = C::Mac::mac(&km2, &preamble_hash)?;
+        // Wiped: after a mismatch it is the valid tag, which the peer did not
+        // have.
+        let expected_server_mac = Zeroizing::new(C::Mac::mac(&km2, &preamble_hash)?);
 
         use subtle::ConstantTimeEq;
         // ctgrind: the verification outcome is a public accept/reject
@@ -437,7 +439,8 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
         transcript2_input.extend_from_slice(&preamble);
         transcript2_input.extend_from_slice(&server_mac);
         let transcript2_hash = C::Hash::digest(&transcript2_input);
-        let _ = C::Mac::mac(&km3, &transcript2_hash)?;
+        // Wiped like the real one, which `ServerLoginState` wipes on drop.
+        drop(Zeroizing::new(C::Mac::mac(&km3, &transcript2_hash)?));
 
         Ok(KE2 {
             evaluated_message,
@@ -473,7 +476,7 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
             server_public_key: setup.public_key().to_vec(),
             envelope: record.envelope.clone(),
         };
-        let cred_resp_bytes = cred_resp.serialize();
+        let cred_resp_bytes = Zeroizing::new(cred_resp.serialize());
         let cred_resp_size = cred_resp_bytes.len();
 
         let mut pad_info = Vec::with_capacity(masking_nonce.len() + 21);
