@@ -212,6 +212,17 @@ impl OprfClientState for P256OprfClientState {
     }
 }
 
+/// The second half of `Blind` (RFC 9497 Section 3.3.1): refuse an input that
+/// was hashed to the identity, then blind it.
+fn blind_element(t: &ProjectivePoint, r: &Scalar) -> Result<ProjectivePoint, PakeError> {
+    use subtle::ConstantTimeEq;
+    // ctgrind: the rejection is a public protocol abort.
+    if pakery_core::ct::declassify_choice(t.ct_eq(&ProjectivePoint::IDENTITY)) {
+        return Err(PakeError::InvalidInput("password hashes to the identity"));
+    }
+    Ok(mul(t, r))
+}
+
 /// P-256 OPRF (RFC 9497, base mode).
 pub struct P256Oprf;
 
@@ -228,6 +239,11 @@ impl Oprf for P256Oprf {
         password: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<(Self::ClientState, Vec<u8>), PakeError> {
+        // The two-byte length prefix of an input holds no more (RFC 9497
+        // Section 1.2). `finalize` refuses a longer one too, but only after the
+        // round trip.
+        i2osp_2(password.len())?;
+
         // Generate a non-zero random scalar by 32-byte rejection sampling:
         // draw 32 bytes, accept iff they are a canonical scalar. That
         // byte-consumption pattern is what the RFC 9497 / RFC 9807 vector tests
@@ -268,7 +284,7 @@ impl Oprf for P256Oprf {
 
         // `r` and the hashed password are wiped on every path out.
         let t = Zeroizing::new(hash_to_group(password)?);
-        let blinded = mul(&t, &r);
+        let blinded = blind_element(&t, &r)?;
         // Copied in place rather than through a by-value array, and the
         // encoding wiped.
         let mut repr = r.to_repr();
@@ -638,5 +654,25 @@ mod tests {
         let mut bad_point = vec![0x03];
         bad_point.extend_from_slice(&[0xFF; 32]);
         assert!(state.finalize(b"test", &bad_point).is_err());
+    }
+    /// No input is known to hash to the identity, so the refusal is checked on
+    /// the element itself.
+    #[test]
+    fn blind_refuses_the_identity() {
+        let r = Scalar::from(7u64);
+        assert!(matches!(
+            blind_element(&ProjectivePoint::IDENTITY, &r),
+            Err(PakeError::InvalidInput("password hashes to the identity"))
+        ));
+        assert!(blind_element(&ProjectivePoint::GENERATOR, &r).is_ok());
+    }
+
+    /// RFC 9497 allows 2^16 - 1 bytes of input.
+    #[test]
+    fn blind_refuses_an_input_over_the_limit() {
+        let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+        let long = alloc::vec![0u8; 65536];
+        assert!(P256Oprf::client_blind(&long[..65535], &mut rng).is_ok());
+        assert!(P256Oprf::client_blind(&long, &mut rng).is_err());
     }
 }

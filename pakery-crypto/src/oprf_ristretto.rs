@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
+use curve25519_dalek::traits::Identity;
 use curve25519_dalek::Scalar;
 use pakery_core::crypto::oprf::{Oprf, OprfClientState};
 use pakery_core::PakeError;
@@ -44,7 +45,6 @@ impl OprfClientState for Ristretto255OprfClientState {
         // Reject identity element as defense-in-depth: an identity evaluation
         // element would make the OPRF output independent of the password.
         {
-            use curve25519_dalek::traits::Identity;
             if bool::from(z.ct_eq(&RistrettoPoint::identity())) {
                 return Err(PakeError::InvalidInput("evaluation element is identity"));
             }
@@ -84,6 +84,16 @@ fn hash_to_group(input: &[u8]) -> Result<RistrettoPoint, PakeError> {
     Ok(RistrettoPoint::from_uniform_bytes(&wide))
 }
 
+/// The second half of `Blind` (RFC 9497 Section 3.3.1): refuse an input that
+/// was hashed to the identity, then blind it.
+fn blind_element(t: &RistrettoPoint, r: &Scalar) -> Result<RistrettoPoint, PakeError> {
+    // ctgrind: the rejection is a public protocol abort.
+    if pakery_core::ct::declassify_choice(t.ct_eq(&RistrettoPoint::identity())) {
+        return Err(PakeError::InvalidInput("password hashes to the identity"));
+    }
+    Ok(mul(t, r))
+}
+
 /// Hash concatenated inputs to a `Scalar` using the HashToScalar DST.
 #[cfg(test)]
 fn hash_to_scalar(input: &[&[u8]]) -> Result<Scalar, PakeError> {
@@ -113,6 +123,11 @@ impl Oprf for Ristretto255Oprf {
         password: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<(Self::ClientState, Vec<u8>), PakeError> {
+        // The two-byte length prefix of an input holds no more (RFC 9497
+        // Section 1.2). `finalize` refuses a longer one too, but only after the
+        // round trip.
+        i2osp_2(password.len())?;
+
         // Generate non-zero random scalar by sampling 64 wide bytes and
         // reducing mod the group order. Avoids
         // `Scalar::random` from curve25519-dalek 5.0, which is not even
@@ -134,7 +149,7 @@ impl Oprf for Ristretto255Oprf {
 
         // `r` and the hashed password are wiped on every path out.
         let t = Zeroizing::new(hash_to_group(password)?);
-        let blinded = mul(&t, &r);
+        let blinded = blind_element(&t, &r)?;
         let blind = r.to_bytes();
 
         let blinded_bytes = blinded.compress().to_bytes().to_vec();
@@ -166,8 +181,6 @@ impl Oprf for Ristretto255Oprf {
 
         // Reject identity element as defense-in-depth.
         {
-            use curve25519_dalek::traits::Identity;
-            use subtle::ConstantTimeEq;
             if bool::from(blinded.ct_eq(&RistrettoPoint::identity())) {
                 return Err(PakeError::InvalidInput("blinded element is identity"));
             }
@@ -441,5 +454,25 @@ mod tests {
         };
         // 32 bytes that don't decompress to a valid Ristretto point.
         assert!(state.finalize(b"test", &[0xFF; 32]).is_err());
+    }
+    /// No input is known to hash to the identity, so the refusal is checked on
+    /// the element itself.
+    #[test]
+    fn blind_refuses_the_identity() {
+        let r = Scalar::from(7u64);
+        assert!(matches!(
+            blind_element(&RistrettoPoint::identity(), &r),
+            Err(PakeError::InvalidInput("password hashes to the identity"))
+        ));
+        assert!(blind_element(&curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT, &r).is_ok());
+    }
+
+    /// RFC 9497 allows 2^16 - 1 bytes of input.
+    #[test]
+    fn blind_refuses_an_input_over_the_limit() {
+        let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+        let long = alloc::vec![0u8; 65536];
+        assert!(Ristretto255Oprf::client_blind(&long[..65535], &mut rng).is_ok());
+        assert!(Ristretto255Oprf::client_blind(&long, &mut rng).is_err());
     }
 }
