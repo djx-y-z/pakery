@@ -49,7 +49,10 @@ point back to.
   resolves, and duplicate versions over the published graph alone
   (`--exclude-unpublished`), because that gate is about what a consumer gets
   rather than what the test crate pins. A plain `cargo deny check` therefore
-  fails by design — `deny.toml` carries both commands and the reasoning.
+  fails by design — `deny.toml` carries both commands and the reasoning. Two
+  versions with advisories that only `pakery-tests` pulls in are taken out of
+  both graphs, and `ci/check-graph-exclude.py` fails if a published crate ever
+  reaches one.
 - Code-level: `#![forbid(unsafe_code)]` everywhere, `subtle::ct_eq` on all
   secret comparisons, `zeroize` discipline, exact-length guards on all 8 OPAQUE
   `deserialize` fns, identity-point rejection after every DH/scalar-mult.
