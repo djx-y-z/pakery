@@ -53,7 +53,7 @@ sha2 = { version = "0.11", features = ["zeroize"] }
 # The second `rand_core` this comment used to warn about is gone: since 0.4.0
 # the workspace bound is rand_core 0.10, the same major the whole RustCrypto
 # wave is on, so the tree holds one copy rather than two.
-curve25519-dalek = { version = "5.0" }
+curve25519-dalek = { version = "5.1" }
 hkdf = "0.13"
 hmac = "0.13"
 # `zeroize` wipes argon2's own copies of H0, its hash of the password and
