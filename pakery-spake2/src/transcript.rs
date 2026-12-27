@@ -10,12 +10,17 @@ use pakery_core::SharedSecret;
 use crate::ciphersuite::Spake2Ciphersuite;
 use crate::error::Spake2Error;
 
-/// Output of a completed SPAKE2 protocol run.
+/// What a party holds after the exchange of shares: the session key and the
+/// confirmation MACs.
 ///
-/// Contains the session key and confirmation MACs.
+/// The protocol is not complete before
+/// [`verify_peer_confirmation`](Self::verify_peer_confirmation) succeeds (RFC
+/// 9382 Section 3.1). The session key must not be used until then: the peer may
+/// not know the password.
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Spake2Output {
-    /// The session key (Ke, first half of the hash).
+    /// The session key (Ke, first half of the hash). Not to be used before the
+    /// peer is confirmed.
     #[zeroize(skip)]
     pub session_key: SharedSecret,
     /// This party's confirmation MAC to send to the peer.
@@ -26,6 +31,9 @@ pub struct Spake2Output {
 
 impl Spake2Output {
     /// Verify the peer's confirmation MAC in constant time.
+    ///
+    /// If this fails, drop the output: its session key is shared with nobody
+    /// who can be trusted.
     pub fn verify_peer_confirmation(&self, peer_mac: &[u8]) -> Result<(), Spake2Error> {
         // A wiped output holds an empty MAC, which an empty message would
         // match.

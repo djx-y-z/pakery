@@ -353,6 +353,11 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
     /// [`start`](Self::start) so that the preamble structure is identical.
     /// Pass empty slices to use the default identity (the public key).
     ///
+    /// `credential_id` has to be made from the client's name in the same way
+    /// as for a registered client. The OPRF key depends on it: with a new one
+    /// for each attempt, sending the same KE1 twice would bring two different
+    /// evaluated elements, which never happens for a registered client.
+    ///
     /// The rest is up to the caller. A KE3 that arrives after a fake KE2 has
     /// to be rejected as a wrong one is. And looking the client up should take
     /// as long when there is no record as when there is one; for that the RFC

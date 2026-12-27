@@ -30,8 +30,8 @@ pub struct PartyA<C: Spake2Ciphersuite>(core::marker::PhantomData<C>);
 impl<C: Spake2Ciphersuite> PartyA<C> {
     /// Start the SPAKE2 protocol as Party A.
     ///
-    /// `w` is the password scalar (derived from the password via hashing to a wide byte string
-    /// then reducing mod the group order).
+    /// `w` is the password scalar: the password hashed to a wide byte string with a memory-hard
+    /// function (RFC 9382 Section 3.2), then reduced mod the group order.
     ///
     /// Returns `(pA_bytes, state)` where `pA_bytes` is sent to Party B.
     pub fn start(

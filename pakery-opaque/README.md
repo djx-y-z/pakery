@@ -120,8 +120,11 @@ assert_eq!(client_session_key, server_session_key);
 A server that answers a login differently when the client has no record tells
 anyone who asks which clients exist. Answer with `ServerLogin::start_fake`: it
 returns a KE2 that looks like a real one and costs the server the same work, and
-the client then fails as it does with a wrong password. Its documentation lists
-what is left to the application.
+the client then fails as it does with a wrong password.
+
+That function's documentation, and
+[What is left to the application](https://docs.rs/pakery-opaque/latest/pakery_opaque/#what-is-left-to-the-application),
+say what the server has to do besides.
 
 ## Features
 

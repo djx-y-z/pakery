@@ -18,6 +18,13 @@ impl<C: CpaceCiphersuite> CpaceResponder<C> {
     /// Respond to an initiator's CPace message.
     ///
     /// Returns `(Yb_bytes, output)` where `Yb_bytes` is sent back to the initiator.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `initiator_share` is not a valid group element, or if it or the
+    /// shared point is the identity. A wrong password is **not** an error: the
+    /// two sides get different keys. See
+    /// [What is left to the application](crate#what-is-left-to-the-application).
     #[allow(clippy::too_many_arguments)]
     pub fn respond(
         initiator_share: &[u8],

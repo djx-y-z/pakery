@@ -53,11 +53,16 @@ pub fn oprf_server_evaluate<C: OpaqueCiphersuite>(
 
 /// Derive an OPRF key from the server's oprf_seed and a credential identifier.
 ///
-/// Per RFC 9807:
 /// ```text
 /// seed = Expand(oprf_seed, concat(credential_id, "OprfKey"), Nseed)
 /// (oprf_key, _) = OPRF.DeriveKeyPair(seed, "OPAQUE-DeriveKeyPair")
 /// ```
+///
+/// RFC 9807 (Sections 5.2.2 and 6.3.2.2) expands to `Nok` bytes here, not
+/// `Nseed`, while RFC 9497 gives `DeriveKeyPair` a seed of 32 bytes. Both
+/// lengths are 32 in every suite of pakery-crypto. A suite whose `Nok` is
+/// another gets a different OPRF key here than from an implementation that
+/// uses `Nok`.
 pub fn derive_oprf_key<C: OpaqueCiphersuite>(
     oprf_seed: &[u8],
     credential_id: &[u8],

@@ -79,8 +79,8 @@ impl<C: CpaceCiphersuite> InitiatorState<C> {
     ///
     /// Fails if `responder_share` is not a valid group element, if it or the
     /// shared point is the identity, or if it is this party's own share. A
-    /// wrong password is **not** an error: the two sides get different keys
-    /// (see the crate's README).
+    /// wrong password is **not** an error: the two sides get different keys.
+    /// See [What is left to the application](crate#what-is-left-to-the-application).
     pub fn finish(
         self,
         responder_share: &[u8],

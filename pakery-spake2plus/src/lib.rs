@@ -3,6 +3,18 @@
 //! Implements the SPAKE2+ protocol per RFC 9383 with pluggable ciphersuites.
 //! Unlike balanced SPAKE2, the server (Verifier) stores only a verifier
 //! `(w0, L)` derived from the password — not the password itself.
+//!
+//! # What is left to the application
+//!
+//! The section numbers are those of RFC 9383.
+//!
+//! - **Derive `w0` and `w1` with a password hash** such as Argon2id, over the
+//!   password and both identities (3.2), as the example in the README does.
+//!   Whoever steals the record `(w0, L)` can guess passwords offline, and this
+//!   hash is what makes a guess expensive.
+//! - **Name both parties.** An empty identity is only for applications where it
+//!   is implicit; otherwise the two sides may disagree over who is
+//!   authenticated (3.3).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 // docs.rs passes `--cfg docsrs` (see `[package.metadata.docs.rs]`), which

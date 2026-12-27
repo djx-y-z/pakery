@@ -16,7 +16,7 @@ SPAKE2+ is an augmented (asymmetric) PAKE: the server stores a verifier derived 
 [dependencies]
 pakery-spake2plus = "0.6"
 pakery-core = "0.6"
-pakery-crypto = { version = "0.6", features = ["ristretto255"] }
+pakery-crypto = { version = "0.6", features = ["ristretto255", "argon2"] }
 # pakery's RNG bound is `rand_core::CryptoRng`, but rand_core 0.10 ships no
 # generator of its own: when it dropped its Cargo features it dropped the
 # OS-backed `OsRng` with them, and that generator now lives in getrandom as
@@ -29,9 +29,9 @@ rand_core = "0.10"
 
 ```rust
 use pakery_spake2plus::{Spake2PlusCiphersuite, Prover, Verifier, compute_verifier};
-use pakery_crypto::{Ristretto255Group, Sha512Hash, HkdfSha512, HmacSha512};
+use pakery_crypto::{Argon2idKsf, Ristretto255Group, Sha512Hash, HkdfSha512, HmacSha512};
 use pakery_crypto::{SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED};
-use pakery_core::crypto::{CpaceGroup, Hash};
+use pakery_core::crypto::{CpaceGroup, Ksf};
 
 struct MySpake2PlusSuite;
 
@@ -50,11 +50,13 @@ impl Spake2PlusCiphersuite for MySpake2PlusSuite {
 // failure, which never happens on a real OS).
 let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
 
-// Derive password scalars (w0, w1)
-let h0 = Sha512Hash::digest(b"passwordw0");
-let w0 = Ristretto255Group::scalar_from_wide_bytes(&h0).unwrap();
-let h1 = Sha512Hash::digest(b"passwordw1");
-let w1 = Ristretto255Group::scalar_from_wide_bytes(&h1).unwrap();
+// Derive the password scalars as RFC 9383 Section 3.2 recommends: a password
+// hash over the password and both identities, each with its length
+let lv = |s: &[u8]| [&(s.len() as u64).to_le_bytes()[..], s].concat();
+let input = [lv(b"password"), lv(b"client"), lv(b"server")].concat();
+let hash = Argon2idKsf::stretch(&input, 128).unwrap();
+let w0 = Ristretto255Group::scalar_from_wide_bytes(&hash[..64]).unwrap();
+let w1 = Ristretto255Group::scalar_from_wide_bytes(&hash[64..]).unwrap();
 
 // Server stores the verifier L = w1 * G
 let l_bytes = compute_verifier::<MySpake2PlusSuite>(&w1);
@@ -81,6 +83,9 @@ assert_eq!(
     verifier_out.session_key.as_bytes(),
 );
 ```
+
+What an application has to do itself is listed under
+[What is left to the application](https://docs.rs/pakery-spake2plus/latest/pakery_spake2plus/#what-is-left-to-the-application).
 
 ## Features
 

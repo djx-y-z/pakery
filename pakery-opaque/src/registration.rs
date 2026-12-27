@@ -49,7 +49,8 @@ impl<C: OpaqueCiphersuite> ClientRegistration<C> {
 impl<C: OpaqueCiphersuite> ClientRegistrationState<C> {
     /// Finish registration after receiving the server's response.
     ///
-    /// Returns `(RegistrationRecord, export_key)`.
+    /// Returns `(RegistrationRecord, export_key)`. Fails if the response holds
+    /// an invalid OPRF element or an invalid server public key.
     pub fn finish(
         self,
         response: &RegistrationResponse,
@@ -133,6 +134,11 @@ pub struct ServerRegistration<C: OpaqueCiphersuite>(core::marker::PhantomData<C>
 
 impl<C: OpaqueCiphersuite> ServerRegistration<C> {
     /// Process a registration request and return a response.
+    ///
+    /// `credential_id` belongs to one client only, and every login of that
+    /// client has to use the same one. If the client already has a record, the
+    /// response lets whoever asked for it test one password; see
+    /// [What is left to the application](crate#what-is-left-to-the-application).
     pub fn start(
         setup: &ServerSetup<C>,
         request: &RegistrationRequest,

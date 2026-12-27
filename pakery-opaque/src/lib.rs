@@ -3,6 +3,25 @@
 //! OPAQUE allows a client to authenticate to a server using a password
 //! without the server ever learning the password. The server stores only
 //! a registration record derived from the password.
+//!
+//! # What is left to the application
+//!
+//! The section numbers are those of RFC 9807.
+//!
+//! - **Register over a channel** that authenticates the server and keeps the
+//!   messages confidential, such as TLS (3.2). A login does not need one.
+//! - **Give each client a `credential_id` of its own** (8), the same at every
+//!   login.
+//! - **Treat a registration request for an existing client as a password
+//!   guess.** [`ServerRegistration::start`] evaluates the same OPRF as a login.
+//!   Whoever has one KE2 for that client can test a password offline with each
+//!   answer, and a count of failed logins does not see it. Let only the client
+//!   itself register again, once it is logged in, and limit the rate of
+//!   requests.
+//! - **Count a login that gets no KE3 as failed** (9.2): the client knows from
+//!   KE2 whether its password was right.
+//! - **Answer logins for unknown clients** with [`ServerLogin::start_fake`]
+//!   (10.9). Its documentation has the details.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 // docs.rs passes `--cfg docsrs` (see `[package.metadata.docs.rs]`), which

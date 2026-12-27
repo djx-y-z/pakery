@@ -16,7 +16,7 @@ SPAKE2 is a balanced (symmetric) PAKE with mutual explicit key confirmation. Bot
 [dependencies]
 pakery-spake2 = "0.6"
 pakery-core = "0.6"
-pakery-crypto = { version = "0.6", features = ["ristretto255"] }
+pakery-crypto = { version = "0.6", features = ["ristretto255", "argon2"] }
 # pakery's RNG bound is `rand_core::CryptoRng`, but rand_core 0.10 ships no
 # generator of its own: when it dropped its Cargo features it dropped the
 # OS-backed `OsRng` with them, and that generator now lives in getrandom as
@@ -29,9 +29,9 @@ rand_core = "0.10"
 
 ```rust
 use pakery_spake2::{Spake2Ciphersuite, PartyA, PartyB};
-use pakery_crypto::{Ristretto255Group, Sha512Hash, HkdfSha512, HmacSha512};
+use pakery_crypto::{Argon2idKsf, Ristretto255Group, Sha512Hash, HkdfSha512, HmacSha512};
 use pakery_crypto::{SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED};
-use pakery_core::crypto::{CpaceGroup, Hash};
+use pakery_core::crypto::{CpaceGroup, Ksf};
 
 struct MySpake2Suite;
 
@@ -50,8 +50,12 @@ impl Spake2Ciphersuite for MySpake2Suite {
 // failure, which never happens on a real OS).
 let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
 
-// Derive password scalar
-let hash = Sha512Hash::digest(b"password");
+// Derive the password scalar with a memory-hard hash, as RFC 9382 Section 3.2
+// asks. Both identities go in too, each input with its length, so that the
+// same password gives other parties another scalar.
+let lv = |s: &[u8]| [&(s.len() as u64).to_le_bytes()[..], s].concat();
+let input = [lv(b"password"), lv(b"alice"), lv(b"bob")].concat();
+let hash = Argon2idKsf::stretch(&input, 64).unwrap();
 let w = Ristretto255Group::scalar_from_wide_bytes(&hash).unwrap();
 
 // Both parties exchange shares and derive keys
@@ -66,13 +70,19 @@ let (pb, state_b) = PartyB::<MySpake2Suite>::start(
 let out_a = state_a.finish(&pb).unwrap();
 let out_b = state_b.finish(&pa).unwrap();
 
-// Session keys match
-assert_eq!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
-
-// Verify mutual confirmation MACs
+// Each side checks the other's confirmation MAC: only this shows that the
+// passwords were the same
 out_a.verify_peer_confirmation(&out_b.confirmation_mac).unwrap();
 out_b.verify_peer_confirmation(&out_a.confirmation_mac).unwrap();
+
+// Session keys match
+assert_eq!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
 ```
+
+`finish` also succeeds when the passwords differ, so the session key must not be
+used before the confirmation MAC is checked. What else an application has to do
+is listed under
+[What is left to the application](https://docs.rs/pakery-spake2/latest/pakery_spake2/#what-is-left-to-the-application).
 
 ## Features
 

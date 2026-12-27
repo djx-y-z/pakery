@@ -13,7 +13,9 @@ use crate::ciphersuite::CpaceCiphersuite;
 pub enum CpaceMode {
     /// Initiator-responder mode: fixed ordering (Ya first, Yb second).
     InitiatorResponder,
-    /// Symmetric mode: ordered concatenation (lexicographic ordering).
+    /// Symmetric mode: ordered concatenation (lexicographic ordering). Only
+    /// for associated data that is unique in every session; see
+    /// [What is left to the application](crate#what-is-left-to-the-application).
     Symmetric,
 }
 

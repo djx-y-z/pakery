@@ -63,6 +63,11 @@ let init_out = state.finish(&yb, b"ad_b", CpaceMode::InitiatorResponder).unwrap(
 assert_eq!(init_out.isk.as_bytes(), resp_out.isk.as_bytes());
 ```
 
+`respond` and `finish` also succeed when the passwords differ: the keys are then
+different, and neither side is told. How to notice that, and what else an
+application has to do, is listed under
+[What is left to the application](https://docs.rs/pakery-cpace/latest/pakery_cpace/#what-is-left-to-the-application).
+
 ## Features
 
 | Feature | Description |
