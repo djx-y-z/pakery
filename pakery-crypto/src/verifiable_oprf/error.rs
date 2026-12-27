@@ -4,9 +4,12 @@ use core::fmt;
 
 /// An error from the RFC 9497 VOPRF or POPRF implementation.
 ///
-/// The first five variants are the errors RFC 9497 names (§3.2.1, §5.3). The
-/// other three are this crate's: the 2^16 - 1 byte bound on inputs and the
-/// shape of a batch, which the RFC states without naming an error, and
+/// The first five variants are errors RFC 9497 names (§3.2.1, §5.3). Its
+/// `InputValidationError` is not among them: §4 has `DeserializeElement` return
+/// it where §2.1 has the same function return `DeserializeError`, and
+/// [`Deserialize`](Self::Deserialize) stands for both. The other three are this
+/// crate's: the 2^16 - 1 byte bound on inputs and the shape of a batch, which
+/// the RFC states without naming an error, and
 /// [`InputMismatch`](Self::InputMismatch), a caller error the RFC's interface
 /// leaves undetected. [`Deserialize`](Self::Deserialize) also rejects a zero
 /// secret key.
