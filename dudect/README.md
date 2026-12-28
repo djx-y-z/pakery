@@ -14,8 +14,8 @@ reads its lockfile all the same.
 
 | Bench | Path under test | Left class | Right class |
 |-------|-----------------|------------|-------------|
-| `spake2_confirm_verify` | `Spake2Output::verify_peer_confirmation` (the `ct_eq`-on-`Vec<u8>` shape shared by every confirmation check) | wrong MAC, first byte differs | wrong MAC, last byte differs |
-| `hmac_verify` | `Mac::verify` (HMAC recompute + `ct_eq`) — the primitive under the SPAKE2+/OPAQUE confirmation paths, whose state machines consume `self` and cannot be re-measured in a loop | wrong tag, first byte differs | wrong tag, last byte differs |
+| `spake2_confirm_verify` | `Spake2Unconfirmed::confirm` (the `ct_eq`-on-`Vec<u8>` shape shared by every confirmation check). It consumes its value, so every sample has one of its own | wrong MAC, first byte differs | wrong MAC, last byte differs |
+| `hmac_verify` | `Mac::verify` (HMAC recompute + `ct_eq`), which OPAQUE checks its envelope with | wrong tag, first byte differs | wrong tag, last byte differs |
 | `shared_secret_eq` | `SharedSecret == SharedSecret` | equal secret | random secret |
 
 ### Why the verify benches compare two *wrong* tags

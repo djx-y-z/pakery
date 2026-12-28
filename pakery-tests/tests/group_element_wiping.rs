@@ -211,7 +211,7 @@ fn spake2<C: Spake2Ciphersuite>() {
     });
     let a = wiping(&[&n, &pb], || state_a.finish(&pb).unwrap());
     let b = wiping(&[&m, &pa], || state_b.finish(&pa).unwrap());
-    a.verify_peer_confirmation(&b.confirmation_mac).unwrap();
+    a.confirm(b.confirmation_mac()).unwrap();
 }
 
 fn spake2plus<C: Spake2PlusCiphersuite>() {

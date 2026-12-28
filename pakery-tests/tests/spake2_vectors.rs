@@ -4,11 +4,13 @@
 //! so we test round-trip consistency and constant verification.
 
 use pakery_core::crypto::{CpaceGroup, Hash};
+use pakery_core::SharedSecret;
 use pakery_crypto::{
     HkdfSha512, HmacSha512, Ristretto255Group, Sha512Hash, SPAKE2_M_COMPRESSED,
     SPAKE2_N_COMPRESSED, SPAKE2_S_COMPRESSED,
 };
-use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite};
+use pakery_spake2::transcript::derive_key_schedule;
+use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite, Spake2Error, Spake2Unconfirmed};
 
 /// SPAKE2 ciphersuite: Ristretto255 + SHA-512.
 struct Spake2Ristretto255Sha512;
@@ -31,6 +33,22 @@ type B = PartyB<Spake2Ristretto255Sha512>;
 fn password_to_scalar(password: &[u8]) -> <Ristretto255Group as CpaceGroup>::Scalar {
     let hash = Sha512Hash::digest(password);
     Ristretto255Group::scalar_from_wide_bytes(&hash).expect("64-byte hash")
+}
+
+/// Each side sends its confirmation MAC and checks the other's.
+fn confirm_both(
+    a: Spake2Unconfirmed,
+    b: Spake2Unconfirmed,
+) -> [Result<SharedSecret, Spake2Error>; 2] {
+    let (mac_a, mac_b) = (a.confirmation_mac().to_vec(), b.confirmation_mac().to_vec());
+    [a.confirm(&mac_b), b.confirm(&mac_a)]
+}
+
+/// The key that both sides get after an honest run.
+fn agreed_key(a: Spake2Unconfirmed, b: Spake2Unconfirmed) -> SharedSecret {
+    let [key_a, key_b] = confirm_both(a, b).map(|key| key.expect("the MACs must match"));
+    assert_eq!(key_a, key_b);
+    key_a
 }
 
 // --- M/N constant verification ---
@@ -95,28 +113,13 @@ fn test_full_round_trip() {
     // Party B finishes
     let output_b = state_b.finish(&pa_bytes).unwrap();
 
-    // Session keys must match
-    assert_eq!(
-        output_a.session_key.as_bytes(),
-        output_b.session_key.as_bytes(),
-        "Session keys must match for same password"
-    );
-
-    // Confirmation: A verifies B's MAC
-    output_a
-        .verify_peer_confirmation(&output_b.confirmation_mac)
-        .expect("A should accept B's confirmation");
-
-    // Confirmation: B verifies A's MAC
-    output_b
-        .verify_peer_confirmation(&output_a.confirmation_mac)
-        .expect("B should accept A's confirmation");
+    agreed_key(output_a, output_b);
 }
 
 // --- Wrong password ---
 
 #[test]
-fn test_wrong_password_different_keys() {
+fn test_wrong_password_gives_no_key() {
     let w_correct = password_to_scalar(b"password");
     let w_wrong = password_to_scalar(b"wrong_password");
     let identity_a = b"alice";
@@ -134,26 +137,9 @@ fn test_wrong_password_different_keys() {
     let output_a = state_a.finish(&pb_bytes).unwrap();
     let output_b = state_b.finish(&pa_bytes).unwrap();
 
-    // Session keys must differ
-    assert_ne!(
-        output_a.session_key.as_bytes(),
-        output_b.session_key.as_bytes(),
-        "Different passwords must produce different session keys"
-    );
-
-    // Confirmation must fail
-    assert!(
-        output_a
-            .verify_peer_confirmation(&output_b.confirmation_mac)
-            .is_err(),
-        "A should reject B's confirmation (wrong password)"
-    );
-    assert!(
-        output_b
-            .verify_peer_confirmation(&output_a.confirmation_mac)
-            .is_err(),
-        "B should reject A's confirmation (wrong password)"
-    );
+    for key in confirm_both(output_a, output_b) {
+        assert!(matches!(key, Err(Spake2Error::ConfirmationFailed)));
+    }
 }
 
 // --- Deterministic replay ---
@@ -185,22 +171,42 @@ fn test_deterministic_replay() {
     assert_eq!(pa1, pa2, "pA must be deterministic");
     assert_eq!(pb1, pb2, "pB must be deterministic");
 
-    // Same session keys
-    assert_eq!(
-        output_a1.session_key.as_bytes(),
-        output_a2.session_key.as_bytes(),
-        "Session keys must be deterministic"
-    );
-
     // Same MACs
     assert_eq!(
-        output_a1.confirmation_mac, output_a2.confirmation_mac,
+        output_a1.confirmation_mac(),
+        output_a2.confirmation_mac(),
         "Confirmation MACs must be deterministic"
     );
     assert_eq!(
-        output_b1.confirmation_mac, output_b2.confirmation_mac,
+        output_b1.confirmation_mac(),
+        output_b2.confirmation_mac(),
         "Confirmation MACs must be deterministic"
     );
+
+    // Same session keys
+    assert_eq!(
+        agreed_key(output_a1, output_b1),
+        agreed_key(output_a2, output_b2),
+        "Session keys must be deterministic"
+    );
+}
+
+/// The AAD goes into the confirmation keys and nowhere else (RFC 9382 Section 4),
+/// so two honest runs that differ only in it send other MACs for the same key.
+#[test]
+fn test_aad_changes_the_macs_and_not_the_key() {
+    let w = password_to_scalar(b"password");
+    let x = password_to_scalar(b"fixed scalar x for party a");
+    let y = password_to_scalar(b"fixed scalar y for party b");
+    let run = |aad: &[u8]| {
+        let (pa, state_a) = A::start_with_scalar(&w, &x, b"alice", b"bob", aad).unwrap();
+        let (pb, state_b) = B::start_with_scalar(&w, &y, b"alice", b"bob", aad).unwrap();
+        (state_a.finish(&pb).unwrap(), state_b.finish(&pa).unwrap())
+    };
+    let ((a1, b1), (a2, b2)) = (run(b"one"), run(b"two"));
+    assert_ne!(a1.confirmation_mac(), a2.confirmation_mac());
+    assert_ne!(b1.confirmation_mac(), b2.confirmation_mac());
+    assert_eq!(agreed_key(a1, b1), agreed_key(a2, b2));
 }
 
 // --- Invalid point rejection ---
@@ -289,18 +295,7 @@ fn test_empty_password_round_trip() {
     let output_a = state_a.finish(&pb_bytes).unwrap();
     let output_b = state_b.finish(&pa_bytes).unwrap();
 
-    assert_eq!(
-        output_a.session_key.as_bytes(),
-        output_b.session_key.as_bytes(),
-        "Empty password must produce matching session keys"
-    );
-
-    output_a
-        .verify_peer_confirmation(&output_b.confirmation_mac)
-        .expect("A should accept B's confirmation with empty password");
-    output_b
-        .verify_peer_confirmation(&output_a.confirmation_mac)
-        .expect("B should accept A's confirmation with empty password");
+    agreed_key(output_a, output_b);
 }
 
 // --- Identity point encoding as received share ---
@@ -343,114 +338,53 @@ fn test_empty_identities() {
     let output_a = state_a.finish(&pb_bytes).unwrap();
     let output_b = state_b.finish(&pa_bytes).unwrap();
 
-    assert_eq!(
-        output_a.session_key.as_bytes(),
-        output_b.session_key.as_bytes(),
-        "Empty identities should still produce matching keys"
-    );
-
-    output_a
-        .verify_peer_confirmation(&output_b.confirmation_mac)
-        .expect("confirmation should succeed with empty identities");
-    output_b
-        .verify_peer_confirmation(&output_a.confirmation_mac)
-        .expect("confirmation should succeed with empty identities");
+    agreed_key(output_a, output_b);
 }
 
 // --- MAC confirmation tampering ---
 
+/// The two sides' values from one key schedule. `confirm` consumes its value, so
+/// every MAC below is tried on a new one.
+fn pending(is_party_a: bool) -> Spake2Unconfirmed {
+    derive_key_schedule::<Spake2Ristretto255Sha512>(b"transcript", b"aad", is_party_a).unwrap()
+}
+
 #[test]
 fn test_tampered_confirmation_mac_rejected() {
-    let w = password_to_scalar(b"password");
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-
-    let (pa_bytes, state_a) = A::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-    let (pb_bytes, state_b) = B::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-
-    let output_a = state_a.finish(&pb_bytes).unwrap();
-    let output_b = state_b.finish(&pa_bytes).unwrap();
+    let mac_b = pending(false).confirmation_mac().to_vec();
+    pending(true).confirm(&mac_b).unwrap();
 
     // Tamper with each byte position of the MAC
-    for i in 0..output_b.confirmation_mac.len() {
-        let mut tampered = output_b.confirmation_mac.clone();
+    for i in 0..mac_b.len() {
+        let mut tampered = mac_b.clone();
         tampered[i] ^= 0x01;
         assert!(
-            output_a.verify_peer_confirmation(&tampered).is_err(),
+            pending(true).confirm(&tampered).is_err(),
             "tampered MAC byte {i} must be rejected"
         );
     }
 
     // Truncated MAC
     assert!(
-        output_a
-            .verify_peer_confirmation(
-                &output_b.confirmation_mac[..output_b.confirmation_mac.len() - 1]
-            )
-            .is_err(),
+        pending(true).confirm(&mac_b[..mac_b.len() - 1]).is_err(),
         "truncated MAC must be rejected"
     );
 
     // Empty MAC
     assert!(
-        output_a.verify_peer_confirmation(&[]).is_err(),
+        pending(true).confirm(&[]).is_err(),
         "empty MAC must be rejected"
     );
 }
 
 #[test]
 fn test_swapped_confirmation_macs_rejected() {
-    let w = password_to_scalar(b"password");
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-
-    let (pa_bytes, state_a) = A::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-    let (pb_bytes, state_b) = B::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-
-    let output_a = state_a.finish(&pb_bytes).unwrap();
-    let output_b = state_b.finish(&pa_bytes).unwrap();
-
-    // Party A's own MAC sent back to Party A (instead of Party B's MAC)
-    assert!(
-        output_a
-            .verify_peer_confirmation(&output_a.confirmation_mac)
-            .is_err(),
-        "own MAC must not verify as peer MAC (asymmetric keys)"
-    );
-
-    // Party B's own MAC sent back to Party B
-    assert!(
-        output_b
-            .verify_peer_confirmation(&output_b.confirmation_mac)
-            .is_err(),
-        "own MAC must not verify as peer MAC (asymmetric keys)"
-    );
-}
-
-// --- Consumer methods on Spake2Output (v0.2.0 ergonomic API) ---
-
-#[test]
-fn spake2_output_into_session_key_matches_field_access() {
-    let w = password_to_scalar(b"into_session_key_test");
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-
-    let (_pa, state_a) = A::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-    let (pb, _state_b) = B::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-    let output_a = state_a.finish(&pb).unwrap();
-
-    let expected = output_a.session_key.as_bytes().to_vec();
-    let extracted = output_a.into_session_key();
-    assert_eq!(extracted.as_bytes(), expected.as_slice());
-}
-
-#[test]
-fn spake2_output_into_confirmation_mac_matches_field_access() {
-    let w = password_to_scalar(b"into_confirmation_mac_test");
-    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
-
-    let (_pa, state_a) = A::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-    let (pb, _state_b) = B::start(&w, b"alice", b"bob", b"", &mut rng).unwrap();
-    let output_a = state_a.finish(&pb).unwrap();
-
-    let expected = output_a.confirmation_mac.clone();
-    let extracted = output_a.into_confirmation_mac();
-    assert_eq!(extracted, expected);
+    // A party's own MAC sent back to it (instead of the peer's)
+    for is_party_a in [true, false] {
+        let own = pending(is_party_a).confirmation_mac().to_vec();
+        assert!(
+            pending(is_party_a).confirm(&own).is_err(),
+            "own MAC must not verify as peer MAC (asymmetric keys)"
+        );
+    }
 }

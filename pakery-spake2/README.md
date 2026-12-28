@@ -67,21 +67,23 @@ let (pb, state_b) = PartyB::<MySpake2Suite>::start(
     &w, b"alice", b"bob", b"aad", &mut rng,
 ).unwrap();
 
-let out_a = state_a.finish(&pb).unwrap();
-let out_b = state_b.finish(&pa).unwrap();
+let pending_a = state_a.finish(&pb).unwrap();
+let pending_b = state_b.finish(&pa).unwrap();
 
-// Each side checks the other's confirmation MAC: only this shows that the
-// passwords were the same
-out_a.verify_peer_confirmation(&out_b.confirmation_mac).unwrap();
-out_b.verify_peer_confirmation(&out_a.confirmation_mac).unwrap();
+// Each side sends its confirmation MAC
+let mac_a = pending_a.confirmation_mac().to_vec();
+let mac_b = pending_b.confirmation_mac().to_vec();
 
-// Session keys match
-assert_eq!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
+// Each side checks the other's. Only this shows that the passwords were the
+// same, so only this gives out the session key
+let key_a = pending_a.confirm(&mac_b).unwrap();
+let key_b = pending_b.confirm(&mac_a).unwrap();
+
+assert_eq!(key_a, key_b);
 ```
 
-`finish` also succeeds when the passwords differ, so the session key must not be
-used before the confirmation MAC is checked. What else an application has to do
-is listed under
+`finish` also succeeds when the passwords differ; `confirm` does not. What else an
+application has to do is listed under
 [What is left to the application](https://docs.rs/pakery-spake2/latest/pakery_spake2/#what-is-left-to-the-application).
 
 ## Features

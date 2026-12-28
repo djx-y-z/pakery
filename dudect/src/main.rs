@@ -4,11 +4,10 @@
 //! DudeCT methodology (two input classes, Welch's t-test over runtimes):
 //!
 //! - `spake2_confirm_verify` — the confirmation-MAC verification path
-//!   ([`Spake2Output::verify_peer_confirmation`], the same `ct_eq`-on-`Vec<u8>`
-//!   shape used by every confirmation check in the workspace);
-//! - `hmac_verify` — [`Mac::verify`] (MAC recomputation + `ct_eq`), the
-//!   primitive under the SPAKE2+/OPAQUE confirmation paths whose state
-//!   machines consume `self` and therefore cannot be re-measured in a loop;
+//!   ([`Spake2Unconfirmed::confirm`], the same `ct_eq`-on-`Vec<u8>` shape used
+//!   by every confirmation check in the workspace);
+//! - `hmac_verify` — [`Mac::verify`] (MAC recomputation + `ct_eq`), which
+//!   OPAQUE checks its envelope with;
 //! - `shared_secret_eq` — [`SharedSecret`] equality.
 //!
 //! # Why the verification classes are two *wrong* tags
@@ -52,14 +51,14 @@
 
 #![forbid(unsafe_code)]
 
+use std::cell::Cell;
+
 use dudect_bencher::rand::RngExt;
 use dudect_bencher::{ctbench_main, BenchRng, Class, CtRunner};
-use getrandom::SysRng;
-use pakery_core::crypto::{CpaceGroup, Hash, Mac};
+use pakery_core::crypto::Mac;
 use pakery_core::SharedSecret;
-use pakery_crypto::{HmacSha512, Ristretto255Group, Sha512Hash, Spake2Ristretto255};
-use pakery_spake2::{PartyA, PartyB};
-use rand_core::UnwrapErr;
+use pakery_crypto::{HmacSha512, Spake2Ristretto255};
+use pakery_spake2::transcript::derive_key_schedule;
 
 /// Measurements per benchmark run (matches upstream dudect-bencher examples).
 const SAMPLES: usize = 100_000;
@@ -88,51 +87,47 @@ fn mismatch_classes(correct: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (first, last)
 }
 
-/// SPAKE2 confirmation-MAC verification against one honest protocol run: two
-/// rejected peer MACs whose first mismatching byte is the first (Left) or the
-/// last (Right) of the tag.
+/// SPAKE2 confirmation-MAC verification: two rejected peer MACs whose first
+/// mismatching byte is the first (Left) or the last (Right) of the tag.
+///
+/// `confirm` consumes its value, so every sample gets one of its own. The key
+/// schedule makes them all from one transcript, without a protocol run each.
 fn spake2_confirm_verify(runner: &mut CtRunner, rng: &mut BenchRng) {
-    let mut proto_rng = UnwrapErr(SysRng);
-    let digest = Sha512Hash::digest(b"correct horse battery staple");
-    let w = <Ristretto255Group as CpaceGroup>::scalar_from_wide_bytes(&digest)
-        .expect("SHA-512 output is 64 bytes");
-
-    let (pa, state_a) =
-        PartyA::<Spake2Ristretto255>::start(&w, b"client", b"server", b"", &mut proto_rng)
-            .expect("SPAKE2 A start");
-    let (pb, state_b) =
-        PartyB::<Spake2Ristretto255>::start(&w, b"client", b"server", b"", &mut proto_rng)
-            .expect("SPAKE2 B start");
-    let out_a = state_a.finish(&pb).expect("SPAKE2 A finish");
-    let out_b = state_b.finish(&pa).expect("SPAKE2 B finish");
-    let correct_mac = out_b.confirmation_mac.clone();
+    let transcript = rand_bytes(256, rng);
+    let pending = |is_party_a| {
+        derive_key_schedule::<Spake2Ristretto255>(&transcript, b"", is_party_a)
+            .expect("SPAKE2 key schedule")
+    };
+    let correct_mac = pending(false).confirmation_mac().to_vec();
     let (early, late) = mismatch_classes(&correct_mac);
 
-    // The classes only mean what the module header says they mean if the run
-    // is honest and neither class crosses onto the accept path.
+    // The classes only mean what the module header says they mean if the right
+    // MAC is accepted and neither class crosses onto the accept path.
     assert!(
-        out_a.verify_peer_confirmation(&correct_mac).is_ok(),
-        "honest run: A must accept B's confirmation MAC"
+        pending(true).confirm(&correct_mac).is_ok(),
+        "A must accept B's confirmation MAC"
     );
     assert!(
-        out_a.verify_peer_confirmation(&early).is_err(),
+        pending(true).confirm(&early).is_err(),
         "Left class must be rejected"
     );
     assert!(
-        out_a.verify_peer_confirmation(&late).is_err(),
+        pending(true).confirm(&late).is_err(),
         "Right class must be rejected"
     );
 
-    let mut inputs: Vec<(Class, Vec<u8>)> = Vec::with_capacity(SAMPLES);
+    let mut inputs = Vec::with_capacity(SAMPLES);
     for _ in 0..SAMPLES {
+        // `run_one` takes a `Fn`, which cannot give up what it captures.
+        let value = Cell::new(Some(pending(true)));
         if rng.random::<bool>() {
-            inputs.push((Class::Left, early.clone()));
+            inputs.push((Class::Left, value, early.clone()));
         } else {
-            inputs.push((Class::Right, late.clone()));
+            inputs.push((Class::Right, value, late.clone()));
         }
     }
-    for (class, mac) in inputs {
-        runner.run_one(class, || out_a.verify_peer_confirmation(&mac));
+    for (class, value, mac) in inputs {
+        runner.run_one(class, || value.take().map(|pending| pending.confirm(&mac)));
     }
 }
 

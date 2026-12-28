@@ -341,11 +341,9 @@ name = "pakery-dudect"
 version = "0.0.0"
 dependencies = [
  "dudect-bencher",
- "getrandom",
  "pakery-core",
  "pakery-crypto",
  "pakery-spake2",
- "rand_core",
 ]
 
 [[package]]

@@ -6,11 +6,10 @@
 //!
 //! The section numbers are those of RFC 9382.
 //!
-//! - **Check the peer's confirmation MAC before using the session key.**
-//!   `finish` also succeeds when the passwords differ. Only
-//!   [`Spake2Output::verify_peer_confirmation`] tells, and the protocol is not
-//!   complete until it succeeds (3.1). A different AAD does not even change the
-//!   session key: it shows in that check and nowhere else (4).
+//! - **Send your confirmation MAC, and wait for the peer's.** `finish` also
+//!   succeeds when the passwords differ. The protocol is not complete before the
+//!   peer's MAC is verified (3.1), so only [`Spake2Unconfirmed::confirm`] gives
+//!   out the session key. If it fails, start a new run.
 //! - **Derive `w` from the password with a memory-hard hash** (3.2), as the
 //!   example in the README does.
 //! - **Give the parties different roles.** One is [`PartyA`], the other
@@ -44,4 +43,4 @@ pub use ciphersuite::Spake2Ciphersuite;
 pub use error::Spake2Error;
 pub use party_a::{PartyA, PartyAState};
 pub use party_b::{PartyB, PartyBState};
-pub use transcript::Spake2Output;
+pub use transcript::Spake2Unconfirmed;

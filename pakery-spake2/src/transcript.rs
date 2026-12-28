@@ -10,33 +10,40 @@ use pakery_core::SharedSecret;
 use crate::ciphersuite::Spake2Ciphersuite;
 use crate::error::Spake2Error;
 
-/// What a party holds after the exchange of shares: the session key and the
-/// confirmation MACs.
+/// What a party holds between the exchange of shares and the check of the
+/// peer's confirmation MAC.
 ///
-/// The protocol is not complete before
-/// [`verify_peer_confirmation`](Self::verify_peer_confirmation) succeeds (RFC
-/// 9382 Section 3.1). The session key must not be used until then: the peer may
-/// not know the password.
+/// The protocol is not complete before that MAC is verified (RFC 9382 Section
+/// 3.1): until then the peer may not know the password. So the session key stays
+/// in here, and only [`confirm`](Self::confirm) gives it out.
 #[derive(Zeroize, ZeroizeOnDrop)]
-pub struct Spake2Output {
-    /// The session key (Ke, first half of the hash). Not to be used before the
-    /// peer is confirmed.
+pub struct Spake2Unconfirmed {
+    /// Ke, the first half of the hash.
     #[zeroize(skip)]
-    pub session_key: SharedSecret,
-    /// This party's confirmation MAC to send to the peer.
-    pub confirmation_mac: Vec<u8>,
-    /// The expected MAC from the peer.
+    session_key: SharedSecret,
+    /// This party's confirmation MAC.
+    confirmation_mac: Vec<u8>,
+    /// The MAC that the peer has to send.
     expected_peer_mac: Vec<u8>,
 }
 
-impl Spake2Output {
-    /// Verify the peer's confirmation MAC in constant time.
+impl Spake2Unconfirmed {
+    /// This party's confirmation MAC, to be sent to the peer.
+    #[must_use]
+    pub fn confirmation_mac(&self) -> &[u8] {
+        &self.confirmation_mac
+    }
+
+    /// Check the peer's confirmation MAC in constant time, and return the
+    /// session key if it is the right one.
     ///
-    /// If this fails, drop the output: its session key is shared with nobody
-    /// who can be trusted.
-    pub fn verify_peer_confirmation(&self, peer_mac: &[u8]) -> Result<(), Spake2Error> {
-        // A wiped output holds an empty MAC, which an empty message would
-        // match.
+    /// # Errors
+    ///
+    /// [`Spake2Error::ConfirmationFailed`] if it is not: the two sides differ in
+    /// the password, an identity, the AAD or the shares they saw. The session key
+    /// is wiped then, and the only way on is a new run of the protocol.
+    pub fn confirm(mut self, peer_mac: &[u8]) -> Result<SharedSecret, Spake2Error> {
+        // A wiped value holds an empty MAC, which an empty message would match.
         //
         // ctgrind: the verification outcome is a public accept/reject
         // decision; the comparison itself stays constant-time.
@@ -45,35 +52,10 @@ impl Spake2Output {
         {
             return Err(Spake2Error::ConfirmationFailed);
         }
-        Ok(())
-    }
-
-    /// Consume the output and yield the session key.
-    ///
-    /// Because [`Spake2Output`] derives `ZeroizeOnDrop`, it cannot be
-    /// pattern-destructured by the caller. This consumer extracts the
-    /// session key cleanly without the boilerplate `mem::replace` shim
-    /// users would otherwise have to write themselves.
-    ///
-    /// Both `pub` fields remain accessible; clone the one you want to
-    /// keep before calling the consumer that takes the other:
-    ///
-    /// ```ignore
-    /// output.verify_peer_confirmation(peer_mac)?;
-    /// let confirmation_mac = output.confirmation_mac.clone();
-    /// let session_key = output.into_session_key();
-    /// ```
-    #[must_use]
-    pub fn into_session_key(mut self) -> SharedSecret {
-        core::mem::replace(&mut self.session_key, SharedSecret::new(Vec::new()))
-    }
-
-    /// Consume the output and yield this party's confirmation MAC.
-    ///
-    /// Mirror of [`Self::into_session_key`].
-    #[must_use]
-    pub fn into_confirmation_mac(mut self) -> Vec<u8> {
-        core::mem::take(&mut self.confirmation_mac)
+        Ok(core::mem::replace(
+            &mut self.session_key,
+            SharedSecret::new(Vec::new()),
+        ))
     }
 }
 
@@ -88,7 +70,7 @@ pub fn derive_key_schedule<C: Spake2Ciphersuite>(
     tt: &[u8],
     aad: &[u8],
     is_party_a: bool,
-) -> Result<Spake2Output, Spake2Error> {
+) -> Result<Spake2Unconfirmed, Spake2Error> {
     // Step 1: Hash(TT) → Ke || Ka
     const { assert!(<C::Hash as pakery_core::crypto::Hash>::OUTPUT_SIZE >= C::NH) };
     let hash_tt = Zeroizing::new(C::Hash::digest(tt));
@@ -119,7 +101,7 @@ pub fn derive_key_schedule<C: Spake2Ciphersuite>(
         // ctgrind: our confirmation MAC goes on the wire — public once sent.
         // The expected peer MAC stays secret until compared.
         pakery_core::ct::declassify(&mac_a);
-        Ok(Spake2Output {
+        Ok(Spake2Unconfirmed {
             session_key,
             confirmation_mac: mac_a,
             expected_peer_mac: mac_b,
@@ -128,7 +110,7 @@ pub fn derive_key_schedule<C: Spake2Ciphersuite>(
         // ctgrind: our confirmation MAC goes on the wire — public once sent.
         // The expected peer MAC stays secret until compared.
         pakery_core::ct::declassify(&mac_b);
-        Ok(Spake2Output {
+        Ok(Spake2Unconfirmed {
             session_key,
             confirmation_mac: mac_b,
             expected_peer_mac: mac_a,
@@ -141,36 +123,62 @@ mod tests {
     use super::*;
     use alloc::vec;
 
+    fn unconfirmed() -> Spake2Unconfirmed {
+        Spake2Unconfirmed {
+            session_key: SharedSecret::new(vec![0xAA; 32]),
+            confirmation_mac: vec![0xBB; 64],
+            expected_peer_mac: vec![0xCC; 64],
+        }
+    }
+
+    #[test]
+    fn the_expected_mac_gives_the_session_key() {
+        let pending = unconfirmed();
+        assert_eq!(pending.confirmation_mac(), [0xBB; 64]);
+        assert_eq!(pending.confirm(&[0xCC; 64]).unwrap().as_bytes(), [0xAA; 32]);
+    }
+
+    /// One flipped bit anywhere, any other length, or this party's own MAC sent
+    /// back: no key.
+    #[test]
+    fn any_other_mac_is_refused() {
+        let mut wrong = vec![vec![0xBB; 64]];
+        for bit in 0..64 * 8 {
+            let mut mac = vec![0xCC; 64];
+            mac[bit / 8] ^= 1 << (bit % 8);
+            wrong.push(mac);
+        }
+        wrong.extend((0..64).chain([65, 128]).map(|len| vec![0xCC; len]));
+        for mac in wrong {
+            assert!(matches!(
+                unconfirmed().confirm(&mac),
+                Err(Spake2Error::ConfirmationFailed)
+            ));
+        }
+    }
+
     /// Calling `.zeroize()` on a live value must clear every secret field
     /// (roadmap item 7: catches a future field added without zeroization).
     /// `session_key` is `#[zeroize(skip)]` by design: `SharedSecret` zeroizes
     /// itself on its own drop, so it must survive the struct-level call.
     #[test]
     fn zeroize_clears_all_secret_fields() {
-        let mut output = Spake2Output {
-            session_key: SharedSecret::new(vec![0xAA; 32]),
-            confirmation_mac: vec![0xBB; 64],
-            expected_peer_mac: vec![0xCC; 64],
-        };
-        output.zeroize();
-        assert!(output.confirmation_mac.is_empty());
-        assert!(output.expected_peer_mac.is_empty());
+        let mut pending = unconfirmed();
+        pending.zeroize();
+        assert!(pending.confirmation_mac.is_empty());
+        assert!(pending.expected_peer_mac.is_empty());
         // Skipped field is untouched (self-zeroizing on its own drop).
-        assert_eq!(output.session_key.as_bytes(), &[0xAA; 32]);
+        assert_eq!(pending.session_key.as_bytes(), &[0xAA; 32]);
     }
 
-    /// An output wiped before its time must not take an empty message for the
+    /// A value wiped before its time must not take an empty message for the
     /// peer's MAC.
     #[test]
-    fn a_wiped_output_refuses_an_empty_mac() {
-        let mut output = Spake2Output {
-            session_key: SharedSecret::new(vec![0xAA; 32]),
-            confirmation_mac: vec![0xBB; 64],
-            expected_peer_mac: vec![0xCC; 64],
-        };
-        output.zeroize();
+    fn a_wiped_value_refuses_an_empty_mac() {
+        let mut pending = unconfirmed();
+        pending.zeroize();
         assert!(matches!(
-            output.verify_peer_confirmation(&[]),
+            pending.confirm(&[]),
             Err(Spake2Error::ConfirmationFailed)
         ));
     }

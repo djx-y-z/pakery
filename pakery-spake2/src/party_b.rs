@@ -9,7 +9,7 @@ use pakery_core::crypto::CpaceGroup;
 use crate::ciphersuite::Spake2Ciphersuite;
 use crate::encoding::build_transcript;
 use crate::error::Spake2Error;
-use crate::transcript::{derive_key_schedule, Spake2Output};
+use crate::transcript::{derive_key_schedule, Spake2Unconfirmed};
 
 /// State held by Party B between sending pB and receiving pA.
 #[derive(Zeroize, ZeroizeOnDrop)]
@@ -98,10 +98,12 @@ impl<C: Spake2Ciphersuite> PartyB<C> {
 }
 
 impl<C: Spake2Ciphersuite> PartyBState<C> {
-    /// Finish the SPAKE2 protocol by processing Party A's message.
+    /// Process Party A's share.
     ///
-    /// Returns the protocol output containing session key and confirmation MACs.
-    pub fn finish(self, pa_bytes: &[u8]) -> Result<Spake2Output, Spake2Error> {
+    /// This succeeds even if the passwords differ. The result holds this party's
+    /// confirmation MAC, to be sent, and the session key, which it gives out only
+    /// for Party A's MAC: see [`Spake2Unconfirmed`].
+    pub fn finish(self, pa_bytes: &[u8]) -> Result<Spake2Unconfirmed, Spake2Error> {
         // Decode pA and reject identity (defense-in-depth)
         let pa = C::Group::from_bytes(pa_bytes)?;
         if pa.is_identity() {

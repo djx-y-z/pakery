@@ -34,7 +34,7 @@ fn run<C: Spake2Ciphersuite>(peer: &[u8], role_a: bool) {
         let (share, mac) = peer.split_at(pa.len().min(peer.len()));
         if let Ok(out) = state.finish(share) {
             assert!(
-                out.verify_peer_confirmation(mac).is_err(),
+                out.confirm(mac).is_err(),
                 "fuzzer forged a party-B confirmation MAC"
             );
         }
@@ -43,7 +43,7 @@ fn run<C: Spake2Ciphersuite>(peer: &[u8], role_a: bool) {
         let (share, mac) = peer.split_at(pb.len().min(peer.len()));
         if let Ok(out) = state.finish(share) {
             assert!(
-                out.verify_peer_confirmation(mac).is_err(),
+                out.confirm(mac).is_err(),
                 "fuzzer forged a party-A confirmation MAC"
             );
         }

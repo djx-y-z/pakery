@@ -7,23 +7,21 @@
 //! proptest-generated `u64`.
 //!
 //! Properties (see SECURITY_TESTING.md, "Property-based tests"):
-//! 1. Agreement: identical password/identities/aad on both sides yields an
-//!    identical session key and mutually valid confirmation MACs.
-//! 2. Mismatch: a single differing input (password, idA, idB, aad) makes
-//!    confirmation MAC verification fail on both sides; for password and
-//!    identity mismatches the session keys also differ (aad feeds only the
-//!    confirmation-key KDF per RFC 9382, so key inequality is not asserted
-//!    for aad).
+//! 1. Agreement: with identical password/identities/aad on both sides, each
+//!    accepts the other's confirmation MAC and gets the same session key.
+//! 2. Mismatch: with a single differing input (password, idA, idB, aad)
+//!    neither side accepts the other's MAC, so neither gets a key.
 //! 3. Tamper rejection: flipping any single byte of a share either fails
-//!    decoding (`Err`) or leads to differing keys and mutual confirmation
-//!    failure; flipping any byte of a confirmation MAC always fails
-//!    verification.
+//!    decoding (`Err`) or leaves both sides without a key; so does flipping
+//!    any byte of a confirmation MAC, for the side that receives it.
 //! 4. Truncation sweep: every strict prefix (and length extensions) of a
 //!    valid share or confirmation MAC is rejected.
 
 use pakery_core::crypto::{CpaceGroup, Hash};
+use pakery_core::SharedSecret;
 use pakery_crypto::Sha512Hash;
-use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite};
+use pakery_spake2::transcript::derive_key_schedule;
+use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite, Spake2Error, Spake2Unconfirmed};
 use proptest::prelude::*;
 use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
@@ -54,6 +52,25 @@ fn pw_scalar<G: CpaceGroup>(password: &[u8]) -> G::Scalar {
     G::scalar_from_wide_bytes(&digest).expect("SHA-512 output is 64 bytes")
 }
 
+/// Each side sends its confirmation MAC and checks the other's.
+fn confirm_both(
+    a: Spake2Unconfirmed,
+    b: Spake2Unconfirmed,
+) -> [Result<SharedSecret, Spake2Error>; 2] {
+    let (mac_a, mac_b) = (a.confirmation_mac().to_vec(), b.confirmation_mac().to_vec());
+    [a.confirm(&mac_b), b.confirm(&mac_a)]
+}
+
+fn assert_no_key(result: Result<SharedSecret, Spake2Error>) {
+    assert!(matches!(result, Err(Spake2Error::ConfirmationFailed)));
+}
+
+fn assert_no_keys(a: Spake2Unconfirmed, b: Spake2Unconfirmed) {
+    for result in confirm_both(a, b) {
+        assert_no_key(result);
+    }
+}
+
 /// Property 1: honest self-play agrees on the key and both MACs verify.
 fn agreement<C: Spake2Ciphersuite>(inp: &Inputs, seed: u64) {
     let w = pw_scalar::<C::Group>(&inp.password);
@@ -65,17 +82,11 @@ fn agreement<C: Spake2Ciphersuite>(inp: &Inputs, seed: u64) {
     let out_a = state_a.finish(&pb).unwrap();
     let out_b = state_b.finish(&pa).unwrap();
 
-    assert_eq!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
-    out_a
-        .verify_peer_confirmation(&out_b.confirmation_mac)
-        .unwrap();
-    out_b
-        .verify_peer_confirmation(&out_a.confirmation_mac)
-        .unwrap();
+    let [key_a, key_b] = confirm_both(out_a, out_b);
+    assert_eq!(key_a.unwrap(), key_b.unwrap());
 }
 
-/// Property 2: a single differing input breaks mutual confirmation (and,
-/// except for aad, the session keys).
+/// Property 2: with a single differing input neither side gets a key.
 fn mismatch<C: Spake2Ciphersuite>(inp: &Inputs, field: usize, seed: u64) {
     let mut other = inp.clone();
     match field {
@@ -96,21 +107,10 @@ fn mismatch<C: Spake2Ciphersuite>(inp: &Inputs, field: usize, seed: u64) {
     let out_a = state_a.finish(&pb).unwrap();
     let out_b = state_b.finish(&pa).unwrap();
 
-    // aad is not part of the RFC 9382 transcript TT, only of the
-    // confirmation-key derivation, so the keys legitimately match there.
-    if field != 3 {
-        assert_ne!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
-    }
-    assert!(out_a
-        .verify_peer_confirmation(&out_b.confirmation_mac)
-        .is_err());
-    assert!(out_b
-        .verify_peer_confirmation(&out_a.confirmation_mac)
-        .is_err());
+    assert_no_keys(out_a, out_b);
 }
 
-/// Property 3a: a single flipped byte in a share never leads to silently
-/// agreeing sides.
+/// Property 3a: with a single flipped byte in a share neither side gets a key.
 fn tamper_share<C: Spake2Ciphersuite>(
     inp: &Inputs,
     seed: u64,
@@ -141,13 +141,7 @@ fn tamper_share<C: Spake2Ciphersuite>(
         match state_a.finish(&tampered) {
             Err(_) => {}
             Ok(out_a) => {
-                assert_ne!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
-                assert!(out_a
-                    .verify_peer_confirmation(&out_b.confirmation_mac)
-                    .is_err());
-                assert!(out_b
-                    .verify_peer_confirmation(&out_a.confirmation_mac)
-                    .is_err());
+                assert_no_keys(out_a, out_b);
             }
         }
     } else {
@@ -155,13 +149,7 @@ fn tamper_share<C: Spake2Ciphersuite>(
         match state_b.finish(&tampered) {
             Err(_) => {}
             Ok(out_b) => {
-                assert_ne!(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
-                assert!(out_a
-                    .verify_peer_confirmation(&out_b.confirmation_mac)
-                    .is_err());
-                assert!(out_b
-                    .verify_peer_confirmation(&out_a.confirmation_mac)
-                    .is_err());
+                assert_no_keys(out_a, out_b);
             }
         }
     }
@@ -177,15 +165,16 @@ fn tamper_mac<C: Spake2Ciphersuite>(inp: &Inputs, seed: u64, idx: prop::sample::
     let out_a = state_a.finish(&pb).unwrap();
     let out_b = state_b.finish(&pa).unwrap();
 
-    let mut bad_mac = out_b.confirmation_mac.clone();
-    let i = idx.index(bad_mac.len());
-    bad_mac[i] ^= flip;
-    assert!(out_a.verify_peer_confirmation(&bad_mac).is_err());
-
-    let mut bad_mac = out_a.confirmation_mac.clone();
-    let i = idx.index(bad_mac.len());
-    bad_mac[i] ^= flip;
-    assert!(out_b.verify_peer_confirmation(&bad_mac).is_err());
+    let (mut mac_a, mut mac_b) = (
+        out_a.confirmation_mac().to_vec(),
+        out_b.confirmation_mac().to_vec(),
+    );
+    for mac in [&mut mac_a, &mut mac_b] {
+        let i = idx.index(mac.len());
+        mac[i] ^= flip;
+    }
+    assert_no_key(out_a.confirm(&mac_b));
+    assert_no_key(out_b.confirm(&mac_a));
 }
 
 /// Property 4: strict prefixes and extensions of shares and MACs are rejected.
@@ -199,8 +188,7 @@ fn truncation<C: Spake2Ciphersuite>() {
     let w = pw_scalar::<C::Group>(&inp.password);
     let mut rng = ChaCha20Rng::seed_from_u64(42);
 
-    let (pa, state_a) = PartyA::<C>::start(&w, &inp.id_a, &inp.id_b, &inp.aad, &mut rng).unwrap();
-    let (pb, state_b) = PartyB::<C>::start(&w, &inp.id_a, &inp.id_b, &inp.aad, &mut rng).unwrap();
+    let (pb, _) = PartyB::<C>::start(&w, &inp.id_a, &inp.id_b, &inp.aad, &mut rng).unwrap();
 
     let mut bad_shares: Vec<Vec<u8>> = Vec::new();
     for len in 0..pb.len() {
@@ -227,20 +215,15 @@ fn truncation<C: Spake2Ciphersuite>() {
         );
     }
 
-    let out_a = state_a.finish(&pb).unwrap();
-    let out_b = state_b.finish(&pa).unwrap();
-
-    for len in 0..out_b.confirmation_mac.len() {
-        assert!(
-            out_a
-                .verify_peer_confirmation(&out_b.confirmation_mac[..len])
-                .is_err(),
-            "party A accepted a MAC of length {len}"
-        );
+    // Confirmation MACs. `confirm` consumes its value, so each length gets a new
+    // one, straight from the key schedule.
+    let pending = |is_a| derive_key_schedule::<C>(b"transcript", &inp.aad, is_a).unwrap();
+    let mac_b = pending(false).confirmation_mac().to_vec();
+    pending(true).confirm(&mac_b).unwrap();
+    for len in 0..mac_b.len() {
+        assert_no_key(pending(true).confirm(&mac_b[..len]));
     }
-    let mut extended = out_b.confirmation_mac.clone();
-    extended.push(0);
-    assert!(out_a.verify_peer_confirmation(&extended).is_err());
+    assert_no_key(pending(true).confirm(&[&mac_b[..], &[0]].concat()));
 }
 
 macro_rules! spake2_props {

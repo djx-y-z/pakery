@@ -76,9 +76,10 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
 
 Self-play invariants that single-happy-path RFC vectors never exercise:
 agreement (both sides derive identical keys), mismatch (differing
-passwords/identities/context → confirmation MAC fails, keys never equal),
-single-byte tamper rejection, OPAQUE serialization roundtrip, and a truncation
-sweep — per protocol (CPace, SPAKE2, SPAKE2+, OPAQUE) × both groups. For the
+passwords/identities/context → the key confirmation fails; in CPace, which has
+none, the keys differ), single-byte tamper rejection, OPAQUE serialization
+roundtrip, and a truncation sweep — per protocol (CPace, SPAKE2, SPAKE2+,
+OPAQUE) × both groups. For the
 RFC 9497 VOPRF / POPRF: agreement with the server's `Evaluate`, single and
 batched; tamper rejection; that `finalize` is bound to the blinded input; the
 role of the POPRF `info` (finalizing succeeds exactly when it matches the

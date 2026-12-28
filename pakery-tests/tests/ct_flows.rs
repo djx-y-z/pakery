@@ -235,13 +235,13 @@ fn spake2_flow<C: pakery_spake2::Spake2Ciphersuite>(seed: u64) {
     let out_a = state_a.finish(&pb).unwrap();
     let out_b = state_b.finish(&pa).unwrap();
 
-    out_a
-        .verify_peer_confirmation(&out_b.confirmation_mac)
-        .unwrap();
-    out_b
-        .verify_peer_confirmation(&out_a.confirmation_mac)
-        .unwrap();
-    assert_secret_eq(out_a.session_key.as_bytes(), out_b.session_key.as_bytes());
+    let (mac_a, mac_b) = (
+        out_a.confirmation_mac().to_vec(),
+        out_b.confirmation_mac().to_vec(),
+    );
+    let key_a = out_a.confirm(&mac_b).unwrap();
+    let key_b = out_b.confirm(&mac_a).unwrap();
+    assert_secret_eq(key_a.as_bytes(), key_b.as_bytes());
 }
 
 #[test]
