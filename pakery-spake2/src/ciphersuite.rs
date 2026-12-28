@@ -20,7 +20,12 @@ pub trait Spake2Ciphersuite: Sized + 'static {
     /// any other value does not build.
     const NH: usize;
     /// Pre-computed M point (compressed).
+    ///
+    /// The protocol is secure only if nobody knows the discrete logarithm of M or
+    /// of N (RFC 9382 Section 7). Take the points that the RFC lists for the group
+    /// (Section 6), or derive them by hashing to the curve (Section 3.2).
     const M_BYTES: &'static [u8];
-    /// Pre-computed N point (compressed).
+    /// Pre-computed N point (compressed). What [`M_BYTES`](Self::M_BYTES) says goes
+    /// for N as well.
     const N_BYTES: &'static [u8];
 }

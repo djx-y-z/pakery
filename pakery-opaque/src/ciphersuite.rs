@@ -10,9 +10,8 @@ use pakery_core::crypto::{DhGroup, Hash, Kdf, Ksf, Mac, Oprf};
 /// # None of these lengths is a free parameter
 ///
 /// RFC 9807 fixes `Nn` and `Nseed` at 32 for every configuration, and derives
-/// the other seven from the primitives named above. They are declared here
-/// only because Rust has no way to read them off the associated types
-/// directly — not because a ciphersuite may choose them.
+/// the other seven from the primitives named above. A suite spells them out, but
+/// it does not choose them.
 ///
 /// All nine are checked against the primitives at compile time from every
 /// entry point that takes a ciphersuite, so a suite whose constants disagree
@@ -28,13 +27,15 @@ pub trait OpaqueCiphersuite: Sized + 'static {
     type Hash: Hash;
     /// The key derivation function.
     type Kdf: Kdf;
-    /// The message authentication code.
+    /// The message authentication code. It has to be key-robust (RFC 9807 Section
+    /// 10.6), as HMAC with a collision-resistant hash is and GMAC is not.
     type Mac: Mac;
     /// The Diffie-Hellman group.
     type Dh: DhGroup;
     /// The oblivious PRF.
     type Oprf: Oprf;
-    /// The key stretching function.
+    /// The key stretching function. It has to be collision-resistant (RFC 9807
+    /// Section 7); the RFC's examples are Argon2id, scrypt and PBKDF2.
     type Ksf: Ksf;
 
     /// Nonce length in bytes.
@@ -88,8 +89,8 @@ pub trait OpaqueCiphersuite: Sized + 'static {
 /// suite the assertions compile to nothing, and their sole effect is on which
 /// *wrong* suites fail to build — of which a test binary contains none, by
 /// construction. The count is therefore a tripwire on the body being intact,
-/// not a proof of the assertions themselves; those are verified by
-/// reintroducing each defect (see the `0.5.0` changelog).
+/// not a proof of the assertions themselves. Those have a `compile_fail` example
+/// each, in `pakery-tests/src/lib.rs`.
 pub(crate) fn assert_lengths<C: OpaqueCiphersuite>() -> usize {
     // Fixed by RFC 9807 Section 2 for every configuration.
     const {
