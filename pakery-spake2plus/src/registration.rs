@@ -6,6 +6,7 @@
 
 use alloc::vec::Vec;
 use pakery_core::crypto::CpaceGroup;
+use zeroize::Zeroizing;
 
 use crate::ciphersuite::Spake2PlusCiphersuite;
 
@@ -16,7 +17,8 @@ use crate::ciphersuite::Spake2PlusCiphersuite;
 pub fn compute_verifier<C: Spake2PlusCiphersuite>(
     w1: &<C::Group as CpaceGroup>::Scalar,
 ) -> Vec<u8> {
-    let l_bytes = C::Group::basepoint_mul(w1).to_bytes();
+    let l = Zeroizing::new(C::Group::basepoint_mul(w1));
+    let l_bytes = l.to_bytes();
     // ctgrind: L is transmitted to the Verifier at registration — treated as
     // public wire data for constant-time purposes (its secrecy is a storage
     // concern, not a timing one).

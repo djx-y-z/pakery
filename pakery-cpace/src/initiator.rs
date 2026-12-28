@@ -53,7 +53,7 @@ impl<C: CpaceCiphersuite> CpaceInitiator<C> {
         pakery_core::ct::mark_secret(password);
         let g = calculate_generator::<C>(password, ci, sid)?;
         let ya = C::Group::random_scalar(rng);
-        let ya_point = g.scalar_mul(&ya);
+        let ya_point = Zeroizing::new(g.scalar_mul(&ya));
         let ya_bytes = ya_point.to_bytes();
         // ctgrind: Ya is the wire key share — public by protocol design.
         pakery_core::ct::declassify(&ya_bytes);
@@ -108,7 +108,7 @@ impl<C: CpaceCiphersuite> InitiatorState<C> {
         }
 
         // K = ya * Yb
-        let k = yb.scalar_mul(&self.scalar);
+        let k = Zeroizing::new(yb.scalar_mul(&self.scalar));
 
         // Check K != identity
         if k.is_identity() {
@@ -153,7 +153,7 @@ mod tests {
 
     /// Minimal mock group: only the associated `Scalar` type matters for
     /// constructing an `InitiatorState`; no group operation is ever called.
-    #[derive(Clone, PartialEq)]
+    #[derive(Clone, PartialEq, Zeroize)]
     struct MockPoint;
 
     impl CpaceGroup for MockPoint {

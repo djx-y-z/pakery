@@ -38,7 +38,7 @@ Outside the workspace: `fuzz/` (cargo-fuzz targets) and `dudect/` (timing benche
 ### Zeroization rules
 
 - All structs holding secret state must derive `Zeroize + ZeroizeOnDrop`, or implement `Drop` manually with `.zeroize()` calls.
-- Use `Zeroizing::new(...)` for intermediate secret material on the stack (transcripts, hash outputs, DH results, scalar bytes).
+- Use `Zeroizing::new(...)` for intermediate secret material on the stack (transcripts, hash outputs, DH results, scalar bytes, group elements). In the protocol crates that goes for every element computed from a secret, a key share too: its encoding is public, its coordinates in memory are not.
 - When moving a secret out of a struct that implements `Drop`, use `core::mem::take(&mut *zeroizing_val)` or `core::mem::replace(&mut field, placeholder)` — never `.clone()`.
 - To extract the inner `Vec<u8>` from `Zeroizing<Vec<u8>>`, use `core::mem::take(&mut *val)` (there is no `into_inner()` method).
 - Fields of type `SharedSecret` in outer structs should be annotated `#[zeroize(skip)]` since `SharedSecret` handles its own zeroization.

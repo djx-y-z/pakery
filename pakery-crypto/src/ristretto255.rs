@@ -8,10 +8,10 @@ use pakery_core::crypto::dh::DhGroup;
 use pakery_core::crypto::group::CpaceGroup;
 use pakery_core::PakeError;
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-/// Ristretto255 group element for CPace.
-#[derive(Clone, PartialEq)]
+/// Ristretto255 group element for CPace. Wiped on drop.
+#[derive(Clone, PartialEq, Zeroize, ZeroizeOnDrop)]
 pub struct Ristretto255Group {
     point: RistrettoPoint,
 }
@@ -242,6 +242,19 @@ impl DhGroup for Ristretto255Dh {
 mod tests {
     use super::*;
     use pakery_core::crypto::CpaceGroup;
+
+    /// Wiping an element leaves the identity, and one that is just dropped is
+    /// wiped too.
+    #[test]
+    fn group_elements_are_wiped() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>() {}
+        wiped_on_drop::<Ristretto255Group>();
+        let mut element = Ristretto255Group {
+            point: RISTRETTO_BASEPOINT_POINT,
+        };
+        element.zeroize();
+        assert!(element.is_identity());
+    }
 
     /// `scalar_to_bytes` must produce the canonical 32-byte little-endian
     /// encoding (roadmap item 8: CPace itself never serializes scalars, so

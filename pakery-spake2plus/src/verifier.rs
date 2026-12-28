@@ -138,30 +138,32 @@ impl<C: Spake2PlusCiphersuite> Verifier<C> {
         // Decode M from ciphersuite constants
         let m = C::Group::from_bytes(C::M_BYTES)?;
 
-        // Decode L (verifier point)
-        let l = C::Group::from_bytes(l_bytes)?;
+        // Decode L (verifier point), half of the stored password record
+        let l = Zeroizing::new(C::Group::from_bytes(l_bytes)?);
 
         // Decode N from ciphersuite constants
         let n = C::Group::from_bytes(C::N_BYTES)?;
 
-        // shareV = y*G + w0*N
-        let y_g = C::Group::basepoint_mul(y);
-        let w0_n = n.scalar_mul(w0);
-        let share_v = y_g.add(&w0_n);
+        // shareV = y*G + w0*N. shareV is sent, so either term is enough to
+        // guess the password offline.
+        let y_g = Zeroizing::new(C::Group::basepoint_mul(y));
+        let w0_n = Zeroizing::new(n.scalar_mul(w0));
+        let share_v = Zeroizing::new(y_g.add(&w0_n));
 
         let share_v_bytes = share_v.to_bytes();
         // ctgrind: shareV is the wire key share — public by protocol design.
         pakery_core::ct::declassify(&share_v_bytes);
 
         // tmp = shareP - w0*M (= x*G)
-        let w0_m = m.scalar_mul(w0);
-        let tmp = share_p.add(&w0_m.negate());
+        let w0_m = Zeroizing::new(m.scalar_mul(w0));
+        let minus_w0_m = Zeroizing::new(w0_m.negate());
+        let tmp = Zeroizing::new(share_p.add(&minus_w0_m));
 
         // Z = y * tmp (= y*x*G)
-        let z = tmp.scalar_mul(y);
+        let z = Zeroizing::new(tmp.scalar_mul(y));
 
         // V = y * L (= y*w1*G)
-        let v = l.scalar_mul(y);
+        let v = Zeroizing::new(l.scalar_mul(y));
 
         // Check Z != identity, V != identity
         if z.is_identity() {

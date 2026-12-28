@@ -9,9 +9,9 @@ use alloc::vec::Vec;
 use pakery_core::crypto::{CpaceGroup, Hash, Kdf, Mac};
 use pakery_core::PakeError;
 use rand_core::CryptoRng;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Zeroize)]
 pub(crate) struct MockPoint;
 
 impl CpaceGroup for MockPoint {

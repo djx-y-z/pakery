@@ -39,7 +39,9 @@ pub fn generator_string<C: CpaceCiphersuite>(password: &[u8], ci: &[u8], sid: &[
 
 /// Calculate the CPace generator from password, channel identifier, and session ID.
 ///
-/// Hashes the generator string and maps the result to a group element.
+/// Hashes the generator string and maps the result to a group element. Whoever
+/// has the element can guess the password offline, so it is wiped on drop.
+///
 /// Returns [`pakery_core::PakeError::IdentityPoint`] if the derived generator is the
 /// identity element (defense-in-depth; spec-compliant `from_uniform_bytes`
 /// implementations should never produce the identity).
@@ -47,7 +49,7 @@ pub fn calculate_generator<C: CpaceCiphersuite>(
     password: &[u8],
     ci: &[u8],
     sid: &[u8],
-) -> Result<C::Group, pakery_core::PakeError> {
+) -> Result<Zeroizing<C::Group>, pakery_core::PakeError> {
     const { assert!(<C::Hash as pakery_core::crypto::Hash>::OUTPUT_SIZE >= 2 * C::FIELD_SIZE_BYTES) };
     // Both hold the password or a value that allows guessing it offline.
     let gen_str = Zeroizing::new(generator_string::<C>(password, ci, sid));
@@ -60,7 +62,7 @@ pub fn calculate_generator<C: CpaceCiphersuite>(
             .ok_or(pakery_core::PakeError::InvalidInput(
                 "hash is shorter than its OUTPUT_SIZE",
             ))?;
-    let g = C::Group::from_uniform_bytes(uniform)?;
+    let g = Zeroizing::new(C::Group::from_uniform_bytes(uniform)?);
     if g.is_identity() {
         return Err(pakery_core::PakeError::IdentityPoint);
     }

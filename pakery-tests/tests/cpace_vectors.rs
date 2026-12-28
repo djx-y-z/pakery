@@ -138,7 +138,7 @@ fn test_calculate_generator() {
     let expected_g = h(G_HEX);
 
     let g = calculate_generator::<CpaceRistretto255Sha512>(&prs, &ci, &sid).unwrap();
-    let g_bytes = pakery_core::crypto::CpaceGroup::to_bytes(&g);
+    let g_bytes = g.to_bytes();
 
     assert_eq!(
         &g_bytes[..],

@@ -10,15 +10,15 @@ use p256::{AffinePoint, FieldBytes, NistP256, ProjectivePoint, Scalar, Sec1Point
 use pakery_core::crypto::group::CpaceGroup;
 use pakery_core::PakeError;
 use rand_core::CryptoRng;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::oprf_p256::mul;
 
 /// DST for hash-to-curve in `from_uniform_bytes`.
 const HASH_TO_CURVE_DST: &[u8] = b"PAKE-P256-HashToCurve-v1";
 
-/// P-256 group element for CPace and SPAKE2 protocols.
-#[derive(Clone, PartialEq)]
+/// P-256 group element for CPace and SPAKE2 protocols. Wiped on drop.
+#[derive(Clone, PartialEq, Zeroize, ZeroizeOnDrop)]
 pub struct P256Group {
     point: ProjectivePoint,
 }
@@ -229,6 +229,19 @@ mod tests {
     use super::*;
     use p256::elliptic_curve::sec1::ToSec1Point;
     use pakery_core::crypto::CpaceGroup;
+
+    /// Wiping an element leaves the identity, and one that is just dropped is
+    /// wiped too.
+    #[test]
+    fn group_elements_are_wiped() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>() {}
+        wiped_on_drop::<P256Group>();
+        let mut element = P256Group {
+            point: ProjectivePoint::GENERATOR,
+        };
+        element.zeroize();
+        assert!(element.is_identity());
+    }
 
     /// `random_scalar` draws exactly 32 bytes per candidate, redraws on one
     /// that is not a canonical scalar, and returns the first that is.

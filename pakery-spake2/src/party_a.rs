@@ -74,10 +74,11 @@ impl<C: Spake2Ciphersuite> PartyA<C> {
         // Decode M from ciphersuite constants
         let m = C::Group::from_bytes(C::M_BYTES)?;
 
-        // pA = x*G + w*M
-        let x_g = C::Group::basepoint_mul(x);
-        let w_m = m.scalar_mul(w);
-        let pa = x_g.add(&w_m);
+        // pA = x*G + w*M. pA is sent, so either term is enough to guess the
+        // password offline.
+        let x_g = Zeroizing::new(C::Group::basepoint_mul(x));
+        let w_m = Zeroizing::new(m.scalar_mul(w));
+        let pa = Zeroizing::new(x_g.add(&w_m));
 
         let pa_bytes = pa.to_bytes();
         // ctgrind: pA is the wire key share — public by protocol design.
@@ -112,9 +113,10 @@ impl<C: Spake2Ciphersuite> PartyAState<C> {
         let n = C::Group::from_bytes(C::N_BYTES)?;
 
         // K = x * (pB - w*N)
-        let w_n = n.scalar_mul(&self.w);
-        let pb_minus_wn = pb.add(&w_n.negate());
-        let k = pb_minus_wn.scalar_mul(&self.x);
+        let w_n = Zeroizing::new(n.scalar_mul(&self.w));
+        let minus_wn = Zeroizing::new(w_n.negate());
+        let pb_minus_wn = Zeroizing::new(pb.add(&minus_wn));
+        let k = Zeroizing::new(pb_minus_wn.scalar_mul(&self.x));
 
         // Check K != identity
         if k.is_identity() {

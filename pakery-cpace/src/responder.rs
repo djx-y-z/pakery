@@ -51,13 +51,13 @@ impl<C: CpaceCiphersuite> CpaceResponder<C> {
 
         // Sample yb, compute Yb = yb * g
         let mut yb_scalar = C::Group::random_scalar(rng);
-        let yb_point = g.scalar_mul(&yb_scalar);
+        let yb_point = Zeroizing::new(g.scalar_mul(&yb_scalar));
         let yb_bytes = yb_point.to_bytes();
         // ctgrind: Yb is the wire key share — public by protocol design.
         pakery_core::ct::declassify(&yb_bytes);
 
         // K = yb * Ya
-        let k = ya.scalar_mul(&yb_scalar);
+        let k = Zeroizing::new(ya.scalar_mul(&yb_scalar));
         yb_scalar.zeroize();
 
         // Check K != identity

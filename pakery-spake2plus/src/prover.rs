@@ -127,10 +127,11 @@ impl<C: Spake2PlusCiphersuite> Prover<C> {
         // Decode M from ciphersuite constants
         let m = C::Group::from_bytes(C::M_BYTES)?;
 
-        // shareP = x*G + w0*M
-        let x_g = C::Group::basepoint_mul(x);
-        let w0_m = m.scalar_mul(w0);
-        let share_p = x_g.add(&w0_m);
+        // shareP = x*G + w0*M. shareP is sent, so either term is enough to
+        // guess the password offline.
+        let x_g = Zeroizing::new(C::Group::basepoint_mul(x));
+        let w0_m = Zeroizing::new(m.scalar_mul(w0));
+        let share_p = Zeroizing::new(x_g.add(&w0_m));
 
         let share_p_bytes = share_p.to_bytes();
         // ctgrind: shareP is the wire key share — public by protocol design.
@@ -172,14 +173,15 @@ impl<C: Spake2PlusCiphersuite> ProverState<C> {
         let n = C::Group::from_bytes(C::N_BYTES)?;
 
         // tmp = shareV - w0*N (= y*G)
-        let w0_n = n.scalar_mul(&self.w0);
-        let tmp = share_v.add(&w0_n.negate());
+        let w0_n = Zeroizing::new(n.scalar_mul(&self.w0));
+        let minus_w0_n = Zeroizing::new(w0_n.negate());
+        let tmp = Zeroizing::new(share_v.add(&minus_w0_n));
 
         // Z = x * tmp (= x*y*G, since cofactor h=1 for ristretto255)
-        let z = tmp.scalar_mul(&self.x);
+        let z = Zeroizing::new(tmp.scalar_mul(&self.x));
 
         // V = w1 * tmp (= w1*y*G)
-        let v = tmp.scalar_mul(&self.w1);
+        let v = Zeroizing::new(tmp.scalar_mul(&self.w1));
 
         // Check Z != identity, V != identity
         if z.is_identity() {

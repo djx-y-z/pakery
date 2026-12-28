@@ -8,7 +8,14 @@ use zeroize::Zeroize;
 /// A prime-order group suitable for CPace.
 ///
 /// Operations are typed (not byte-level) for performance and type safety.
-pub trait CpaceGroup: Clone + PartialEq {
+///
+/// `Zeroize` must overwrite the element in memory. The protocol crates hold
+/// every element that depends on a secret in [`zeroize::Zeroizing`]: the shared
+/// points, CPace's generator, and the products with the password scalar or an
+/// ephemeral one. That includes the elements whose encoding is then sent. The
+/// encoding is public, but the coordinates in memory show how the element was
+/// computed.
+pub trait CpaceGroup: Clone + PartialEq + Zeroize {
     /// The scalar type for this group.
     type Scalar: Clone + Zeroize;
 
