@@ -6,8 +6,10 @@
 
 use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_crypto::{
-    HkdfSha512, HmacSha512, Ristretto255Group, Sha512Hash, SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED,
+    HkdfSha512, HmacSha512, Ristretto255Dh, Ristretto255Group, Ristretto255Oprf, Sha512Hash,
+    SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED,
 };
+use pakery_opaque::{ClientLogin, OpaqueCiphersuite};
 use pakery_spake2::Spake2Ciphersuite;
 use pakery_spake2plus::{Prover, Spake2PlusCiphersuite, Verifier};
 
@@ -49,6 +51,90 @@ impl<const LEN: usize, const NH: usize> Spake2PlusCiphersuite for Suite<LEN, NH>
     const NH: usize = NH;
     const M_BYTES: &'static [u8] = &SPAKE2_M_COMPRESSED;
     const N_BYTES: &'static [u8] = &SPAKE2_N_COMPRESSED;
+}
+
+/// An OPAQUE suite for ristretto255 and SHA-512 whose hash returns `LEN` bytes,
+/// and in which length number `WRONG` is one too long.
+struct OpaqueSuite<const LEN: usize, const WRONG: usize>;
+
+const fn length(right: usize, number: usize, wrong: usize) -> usize {
+    if number == wrong {
+        right + 1
+    } else {
+        right
+    }
+}
+
+impl<const LEN: usize, const WRONG: usize> OpaqueCiphersuite for OpaqueSuite<LEN, WRONG> {
+    type Hash = CutHash<LEN>;
+    type Kdf = HkdfSha512;
+    type Mac = HmacSha512;
+    type Dh = Ristretto255Dh;
+    type Oprf = Ristretto255Oprf;
+    type Ksf = pakery_core::crypto::IdentityKsf;
+    const NN: usize = length(32, 1, WRONG);
+    const NSEED: usize = length(32, 2, WRONG);
+    const NOE: usize = length(32, 3, WRONG);
+    const NOK: usize = length(32, 4, WRONG);
+    const NM: usize = length(64, 5, WRONG);
+    const NH: usize = length(64, 6, WRONG);
+    const NPK: usize = length(32, 7, WRONG);
+    const NSK: usize = length(32, 8, WRONG);
+    const NX: usize = length(64, 9, WRONG);
+}
+
+/// Start an OPAQUE login with a suite whose hash returns `LEN` bytes, and in
+/// which length number `WRONG` is one too long.
+///
+/// ```
+/// pakery_tests::opaque_login_start::<64, 0>();
+/// ```
+///
+/// `NN` and `NSEED` are 32:
+///
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 1>();
+/// ```
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 2>();
+/// ```
+///
+/// `NOE` and `NOK` are the OPRF's, `NM` the MAC's:
+///
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 3>();
+/// ```
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 4>();
+/// ```
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 5>();
+/// ```
+///
+/// `NH` is the OPRF's (the hash agrees with it here) and the hash's (the OPRF
+/// agrees with it here):
+///
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<65, 6>();
+/// ```
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<32, 0>();
+/// ```
+///
+/// `NPK` and `NSK` are the group's, `NX` the KDF's:
+///
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 7>();
+/// ```
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 8>();
+/// ```
+/// ```compile_fail,E0080
+/// pakery_tests::opaque_login_start::<64, 9>();
+/// ```
+pub fn opaque_login_start<const LEN: usize, const WRONG: usize>() {
+    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+    ClientLogin::<OpaqueSuite<LEN, WRONG>>::start(b"password", &mut rng).unwrap();
 }
 
 /// Run SPAKE2's key schedule with a suite whose hash returns `LEN` bytes, and

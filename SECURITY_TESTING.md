@@ -31,6 +31,13 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
   | SPAKE2+ | none -- not an RFC 9383 suite | RFC 9383 App. C.1 |
   | OPAQUE | RFC 9807 App. C.1.1/C.1.2, C.2.1 | RFC 9807 App. C.1.5/C.1.6, C.2.3 |
 
+  The tests run on the suites that `pakery-crypto` ships, not on copies of
+  them, so a mistake in one of those definitions fails a test. The RFC 9807
+  vectors use no key stretching; that the two Argon2id suites do is a test of
+  its own in `opaque_vectors.rs`. The lengths that an OPAQUE suite declares are
+  checked when it is built, and `pakery-tests/src/lib.rs` has an example for each
+  check that does not build with a wrong length.
+
   The RFC 9497 VOPRF and POPRF, added in `0.6.1`, have vectors for both
   suites and both modes (App. A.1.2/A.1.3, A.3.2/A.3.3, batch vectors
   included). They run as unit tests in pakery-crypto, through the public
