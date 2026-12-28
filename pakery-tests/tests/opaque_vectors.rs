@@ -7,7 +7,7 @@
 //! Vector 1: default identities (public keys)
 //! Vector 2: explicit identities (client=alice, server=bob)
 
-use pakery_crypto::{HkdfSha512, HmacSha512, Ristretto255Dh, Ristretto255Oprf, Sha512Hash};
+use pakery_crypto::Ristretto255Dh;
 use pakery_opaque::OpaqueCiphersuite;
 use pakery_opaque::{
     ClientLogin, ClientRecord, ClientRegistration, OpaqueError, RegistrationRecord,
@@ -870,6 +870,7 @@ fn a_ke2_whose_masked_response_has_another_length_is_refused() {
 #[cfg(feature = "argon2")]
 mod argon2_tests {
     use super::*;
+    use pakery_crypto::{HkdfSha512, HmacSha512, Ristretto255Oprf, Sha512Hash};
 
     /// The ready-made suite, which the documentation names for production.
     type OpaqueRistretto255Sha512Argon2 = pakery_crypto::OpaqueRistretto255Argon2;
