@@ -17,6 +17,14 @@ All protocol crates are generic over cryptographic primitives via traits defined
 | [`pakery-spake2`](pakery-spake2/) | SPAKE2 | Balanced | [RFC 9382](https://www.rfc-editor.org/rfc/rfc9382) | [![crates.io](https://img.shields.io/crates/v/pakery-spake2.svg)](https://crates.io/crates/pakery-spake2) |
 | [`pakery-spake2plus`](pakery-spake2plus/) | SPAKE2+ | Augmented | [RFC 9383](https://www.rfc-editor.org/rfc/rfc9383) | [![crates.io](https://img.shields.io/crates/v/pakery-spake2plus.svg)](https://crates.io/crates/pakery-spake2plus) |
 
+**Which one?** To log users in to a server with a password, take an augmented
+protocol: OPAQUE or SPAKE2+. The server stores a record for each user, and
+whoever steals the records still has to guess a password before they can log in
+with it. In a balanced protocol both sides need the password itself, or a value
+that is as good as the password, and a server would have to store that. CPace and
+SPAKE2 are for two parties that share a secret anyway, such as two devices and a
+code that a person reads from one and types into the other.
+
 ## Supporting crates
 
 | Crate | Description | crates.io |
@@ -56,7 +64,7 @@ Optional: the `argon2` feature enables Argon2id, as the key-stretching function 
 
 ## Quick example
 
-CPace key exchange using Ristretto255:
+CPace between two parties that share a password, using Ristretto255:
 
 ```toml
 [dependencies]

@@ -10,6 +10,12 @@ Part of the [`pakery`](https://github.com/djx-y-z/pakery) workspace.
 
 CPace is a balanced (symmetric) PAKE: both parties share the same password and derive a shared session key. It is simple, efficient, and provably secure in the UC model.
 
+Both sides need the password, or a value made from it that is as good as it. To
+log users in to a server, take
+[`pakery-opaque`](https://crates.io/crates/pakery-opaque) or
+[`pakery-spake2plus`](https://crates.io/crates/pakery-spake2plus) instead: with
+them the server does not store the password or anything that is as good as it.
+
 ## Usage
 
 ```toml

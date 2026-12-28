@@ -10,6 +10,12 @@ Part of the [`pakery`](https://github.com/djx-y-z/pakery) workspace.
 
 SPAKE2 is a balanced (symmetric) PAKE with mutual explicit key confirmation. Both parties share a password-derived scalar and agree on a session key with provable security.
 
+That scalar is as good as the password: whoever has it can take either part. To
+log users in to a server, take
+[`pakery-opaque`](https://crates.io/crates/pakery-opaque) or
+[`pakery-spake2plus`](https://crates.io/crates/pakery-spake2plus) instead: with
+them the server does not store the password or anything that is as good as it.
+
 ## Usage
 
 ```toml
