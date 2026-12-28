@@ -353,9 +353,10 @@ branches, length guards.
   `exclude_re` count to the run's summary page, so a drop is visible without
   reading logs. It also warns if it aggregated fewer than 8 shard files —
   summarizing over a missing shard would otherwise look like a clean run.
-- **Exit codes in CI:** cargo-mutants exit 3 (timeouts only) is treated as
-  success (a timeout is a kill, not a survivor); survivors (exit 2) are gated
-  independently by the `summarize` job reading each shard's `missed.txt`.
+- **Exit codes in CI:** cargo-mutants exits 3 if a mutant timed out, whether or
+  not others survived. A timeout is a kill, so exit 3 alone does not fail a run.
+  Survivors are read from `missed.txt`: by the `summarize` job in the weekly
+  run, by the step itself on a pull request.
 
 ### Hygiene — zeroize asserts, scoped Miri, dudect advisory
 

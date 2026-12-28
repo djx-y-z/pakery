@@ -12,7 +12,7 @@ name: Mutants
 on:
   schedule:
     # Weekly full run (Monday 05:37 UTC, staggered after fuzz-long 03:17
-    # and dudect 04:47).
+    # and dudect 04:52).
     - cron: '37 5 * * 1'
   workflow_dispatch:
   pull_request:
@@ -49,17 +49,18 @@ jobs:
         run: |
           git diff "$(git merge-base "origin/${{ github.base_ref }}" HEAD)" HEAD > pr.diff
           wc -l pr.diff
-      # Same exit-code handling as the full-shard step below: cargo-mutants
-      # exit 3 means "timeouts only", and a timed-out mutant is a KILL, not a
-      # survivor — so a red job on exit 3 would be a false alarm even though
-      # this job is advisory (`continue-on-error`). Survivors (exit 2) and
-      # build/infra errors still propagate and turn the job red.
+      # cargo-mutants exits 3 if a mutant timed out, whether or not others
+      # survived. A timed-out mutant is a KILL, so 3 alone would be a false
+      # alarm, even though this job is advisory (`continue-on-error`). No
+      # `summarize` job reads the survivors here, so this step does. Survivors
+      # and build/infra errors turn the job red.
       - name: Run mutants on changed code
         run: |
           code=0
           cargo mutants --in-diff pr.diff -j 2 || code=$?
-          if [ "$code" -eq 3 ]; then
-            echo "::notice::cargo-mutants exit 3 (timeouts only) — timed-out mutants are kills. Treating as success."
+          missed=mutants.out/missed.txt
+          if [ "$code" -eq 3 ] && [ -f "$missed" ] && [ ! -s "$missed" ]; then
+            echo "::notice::cargo-mutants exit 3 (a mutant timed out), and none survived — timed-out mutants are kills. Treating as success."
             exit 0
           fi
           exit "$code"
@@ -109,7 +110,7 @@ jobs:
           code=0
           cargo mutants --shard ${{ matrix.shard }}/8 -j 2 || code=$?
           if [ "$code" -eq 3 ]; then
-            echo "::notice::cargo-mutants exit 3 (timeouts only) — timed-out mutants are kills; survivors are gated by the summarize job. Treating as success."
+            echo "::notice::cargo-mutants exit 3 (a mutant timed out) — timed-out mutants are kills; survivors are gated by the summarize job. Treating as success."
             exit 0
           fi
           exit "$code"
