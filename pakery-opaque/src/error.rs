@@ -27,7 +27,8 @@ pub enum OpaqueError {
     EnvelopeRecoveryError,
     /// A MAC verification failed.
     InvalidMac,
-    /// A message could not be deserialized.
+    /// A message has the wrong length, or holds something that is not a valid
+    /// group element or public key.
     DeserializationError,
     /// An internal error occurred.
     InternalError(&'static str),
@@ -56,8 +57,11 @@ impl From<pakery_core::PakeError> for OpaqueError {
     fn from(e: pakery_core::PakeError) -> Self {
         match e {
             pakery_core::PakeError::InvalidInput(msg) => OpaqueError::InvalidInput(msg),
-            pakery_core::PakeError::InvalidPoint => OpaqueError::InternalError("invalid point"),
-            pakery_core::PakeError::IdentityPoint => OpaqueError::InternalError("identity point"),
+            // The traits promise these two only for an element that the peer
+            // sent.
+            pakery_core::PakeError::InvalidPoint | pakery_core::PakeError::IdentityPoint => {
+                OpaqueError::DeserializationError
+            }
             pakery_core::PakeError::ProtocolError(msg) => OpaqueError::InternalError(msg),
         }
     }
@@ -123,11 +127,11 @@ mod tests {
         ));
         assert!(matches!(
             OpaqueError::from(PakeError::InvalidPoint),
-            OpaqueError::InternalError("invalid point")
+            OpaqueError::DeserializationError
         ));
         assert!(matches!(
             OpaqueError::from(PakeError::IdentityPoint),
-            OpaqueError::InternalError("identity point")
+            OpaqueError::DeserializationError
         ));
         assert!(matches!(
             OpaqueError::from(PakeError::ProtocolError("x")),

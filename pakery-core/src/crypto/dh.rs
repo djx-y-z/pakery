@@ -6,6 +6,16 @@ use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 /// A Diffie-Hellman group operating on byte-serialized keys.
+///
+/// # Errors
+///
+/// The error says whose key is bad, and callers rely on it:
+///
+/// - [`PakeError::InvalidPoint`]: the public key is not the encoding of a group
+///   element, or has the wrong length;
+/// - [`PakeError::IdentityPoint`]: the public key is the identity;
+/// - [`PakeError::InvalidInput`]: the secret key is not a valid one. Zero is
+///   not.
 pub trait DhGroup {
     /// The serialized secret key length in bytes.
     ///
@@ -35,8 +45,5 @@ pub trait DhGroup {
     ) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), PakeError>;
 
     /// Compute the public key from a private key.
-    ///
-    /// A zero private key is an error: its public key would be the identity,
-    /// which [`diffie_hellman`](Self::diffie_hellman) never accepts.
     fn public_key_from_private(sk: &[u8]) -> Result<Vec<u8>, PakeError>;
 }

@@ -38,6 +38,8 @@
 //! still abort on them (small-subgroup/identity defense).
 
 use pakery_core::crypto::{CpaceGroup, DhGroup, Oprf, OprfClientState};
+use pakery_core::PakeError;
+use pakery_opaque::OpaqueError;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -79,6 +81,24 @@ fn bad_points(v: &GroupVectors) -> impl Iterator<Item = &Entry> {
         .chain(core::iter::once(&v.identity_point))
 }
 
+/// The error for a bad element that the peer sent, by the contract of `DhGroup`
+/// and `Oprf`. `len` is the length of an element: on P-256 the identity has
+/// another, so there it does not decode at all.
+fn assert_peer_error<T>(
+    result: Result<T, PakeError>,
+    e: &Entry,
+    v: &GroupVectors,
+    len: usize,
+    what: &str,
+) {
+    let identity = e.hex == v.identity_point.hex && h(&e.hex).len() == len;
+    match result.err() {
+        Some(PakeError::IdentityPoint) if identity => {}
+        Some(PakeError::InvalidPoint) if !identity => {}
+        got => panic!("{what} must reject {}: {} (got {got:?})", e.name, e.reason),
+    }
+}
+
 /// All bad scalar encodings: non-canonical ones plus zero.
 fn bad_scalars(v: &GroupVectors) -> impl Iterator<Item = &Entry> {
     v.non_canonical_scalars
@@ -114,18 +134,17 @@ fn sweep_dh<D: DhGroup>(v: &GroupVectors) {
     let (sk, pk) = D::generate_keypair(&mut rng).expect("keypair");
 
     for e in bad_points(v) {
-        assert!(
-            D::diffie_hellman(&sk, &h(&e.hex)).is_err(),
-            "diffie_hellman must reject peer public key {}: {}",
-            e.name,
-            e.reason
-        );
+        let result = D::diffie_hellman(&sk, &h(&e.hex));
+        assert_peer_error(result, e, v, D::PK_LEN, "diffie_hellman");
     }
     for e in bad_scalars(v) {
-        // Zero is a canonical scalar, but DH with it yields the identity,
-        // which the identity check after the multiplication must catch.
+        // The peer's key is fine, so the error must not blame it. A product
+        // with zero is the identity whatever the peer sent.
         assert!(
-            D::diffie_hellman(&h(&e.hex), &pk).is_err(),
+            matches!(
+                D::diffie_hellman(&h(&e.hex), &pk),
+                Err(PakeError::InvalidInput(_))
+            ),
             "diffie_hellman must reject secret scalar {}: {}",
             e.name,
             e.reason
@@ -141,22 +160,17 @@ fn sweep_oprf<O: Oprf>(v: &GroupVectors) {
     let (state, blinded) = O::client_blind(b"password", &mut rng).expect("blind");
 
     for e in bad_points(v) {
-        assert!(
-            O::server_evaluate(&oprf_key, &h(&e.hex)).is_err(),
-            "server_evaluate must reject blinded element {}: {}",
-            e.name,
-            e.reason
-        );
-        assert!(
-            state.finalize(b"password", &h(&e.hex)).is_err(),
-            "client finalize must reject evaluated element {}: {}",
-            e.name,
-            e.reason
-        );
+        let result = O::server_evaluate(&oprf_key, &h(&e.hex));
+        assert_peer_error(result, e, v, O::ELEMENT_LEN, "server_evaluate");
+        let result = state.finalize(b"password", &h(&e.hex));
+        assert_peer_error(result, e, v, O::ELEMENT_LEN, "client finalize");
     }
     for e in bad_scalars(v) {
         assert!(
-            O::server_evaluate(&h(&e.hex), &blinded).is_err(),
+            matches!(
+                O::server_evaluate(&h(&e.hex), &blinded),
+                Err(PakeError::InvalidInput(_))
+            ),
             "server_evaluate must reject OPRF key {}: {}",
             e.name,
             e.reason
@@ -372,6 +386,17 @@ fn sweep_spake2plus<C: pakery_spake2plus::Spake2PlusCiphersuite>(v: &GroupVector
 
 // --- OPAQUE (RFC 9807) ---
 
+/// Everything that is wrong with a message is a deserialization error, and not an
+/// error of this party.
+fn assert_refused(error: Option<OpaqueError>, what: &str, e: &Entry) {
+    assert!(
+        matches!(error, Some(OpaqueError::DeserializationError)),
+        "OPAQUE {what} {}: {} (got {error:?})",
+        e.name,
+        e.reason
+    );
+}
+
 fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
     use pakery_opaque::{
         ClientLogin, ClientRegistration, ServerLogin, ServerRegistration, ServerSetup,
@@ -398,59 +423,54 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
         // Registration request with a bad blinded element.
         let (mut req, _) = ClientRegistration::<C>::start(password, &mut rng).unwrap();
         req.blinded_message = bad.clone();
-        assert!(
-            ServerRegistration::<C>::start(&setup, &req, cred_id).is_err(),
-            "OPAQUE server registration must reject blinded element {}: {}",
-            e.name,
-            e.reason
+        assert_refused(
+            ServerRegistration::<C>::start(&setup, &req, cred_id).err(),
+            "server registration must reject blinded element",
+            e,
         );
 
         // Registration response with a bad evaluated element.
         let (req, state) = ClientRegistration::<C>::start(password, &mut rng).unwrap();
         let mut resp = ServerRegistration::<C>::start(&setup, &req, cred_id).unwrap();
         resp.evaluated_message = bad.clone();
-        assert!(
-            state.finish(&resp, server_id, client_id, &mut rng).is_err(),
-            "OPAQUE client registration must reject evaluated element {}: {}",
-            e.name,
-            e.reason
+        assert_refused(
+            state.finish(&resp, server_id, client_id, &mut rng).err(),
+            "client registration must reject evaluated element",
+            e,
         );
 
         // Registration response with a bad server public key.
         let (req, state) = ClientRegistration::<C>::start(password, &mut rng).unwrap();
         let mut resp = ServerRegistration::<C>::start(&setup, &req, cred_id).unwrap();
         resp.server_public_key = bad.clone();
-        assert!(
-            state.finish(&resp, server_id, client_id, &mut rng).is_err(),
-            "OPAQUE client registration must reject server public key {}: {}",
-            e.name,
-            e.reason
+        assert_refused(
+            state.finish(&resp, server_id, client_id, &mut rng).err(),
+            "client registration must reject server public key",
+            e,
         );
 
         // KE1 with a bad blinded element.
         let (mut ke1, _) = ClientLogin::<C>::start(password, &mut rng).unwrap();
         ke1.blinded_message = bad.clone();
-        assert!(
+        assert_refused(
             ServerLogin::<C>::start(
                 &setup, &record, &ke1, cred_id, context, server_id, client_id, &mut rng,
             )
-            .is_err(),
-            "OPAQUE server must reject KE1 blinded element {}: {}",
-            e.name,
-            e.reason
+            .err(),
+            "server must reject KE1 blinded element",
+            e,
         );
 
         // KE1 with a bad client key share.
         let (mut ke1, _) = ClientLogin::<C>::start(password, &mut rng).unwrap();
         ke1.client_keyshare = bad.clone();
-        assert!(
+        assert_refused(
             ServerLogin::<C>::start(
                 &setup, &record, &ke1, cred_id, context, server_id, client_id, &mut rng,
             )
-            .is_err(),
-            "OPAQUE server must reject KE1 client key share {}: {}",
-            e.name,
-            e.reason
+            .err(),
+            "server must reject KE1 client key share",
+            e,
         );
 
         // KE2 with a bad evaluated element.
@@ -460,13 +480,12 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
         )
         .unwrap();
         ke2.evaluated_message = bad.clone();
-        assert!(
+        assert_refused(
             client_state
                 .finish(&ke2, context, server_id, client_id)
-                .is_err(),
-            "OPAQUE client must reject KE2 evaluated element {}: {}",
-            e.name,
-            e.reason
+                .err(),
+            "client must reject KE2 evaluated element",
+            e,
         );
 
         // KE2 with a bad server key share.
@@ -476,13 +495,12 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
         )
         .unwrap();
         ke2.server_keyshare = bad.clone();
-        assert!(
+        assert_refused(
             client_state
                 .finish(&ke2, context, server_id, client_id)
-                .is_err(),
-            "OPAQUE client must reject KE2 server key share {}: {}",
-            e.name,
-            e.reason
+                .err(),
+            "client must reject KE2 server key share",
+            e,
         );
 
         // Stored record with a bad client public key. The record is server
@@ -494,7 +512,7 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
         let (ke1, _) = ClientLogin::<C>::start(password, &mut rng).unwrap();
         let mut bad_record = record.clone();
         bad_record.client_public_key = bad.clone();
-        assert!(
+        assert_refused(
             ServerLogin::<C>::start(
                 &setup,
                 &bad_record,
@@ -505,10 +523,9 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
                 client_id,
                 &mut rng,
             )
-            .is_err(),
-            "OPAQUE server must reject record client public key {}: {}",
-            e.name,
-            e.reason
+            .err(),
+            "server must reject record client public key",
+            e,
         );
     }
 }

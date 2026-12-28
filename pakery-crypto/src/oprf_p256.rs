@@ -98,14 +98,13 @@ pub(crate) fn encode_point_ct(point: &ProjectivePoint) -> [u8; 33] {
 /// encodings are rejected so every group element has exactly one valid
 /// byte representation (encoding non-malleability).
 pub(crate) fn point_from_bytes(bytes: &[u8]) -> Result<ProjectivePoint, PakeError> {
-    let encoded = Sec1Point::from_bytes(bytes)
-        .map_err(|_| PakeError::InvalidInput("invalid point encoding"))?;
+    let encoded = Sec1Point::from_bytes(bytes).map_err(|_| PakeError::InvalidPoint)?;
     if !encoded.is_compressed() {
-        return Err(PakeError::InvalidInput("invalid point encoding"));
+        return Err(PakeError::InvalidPoint);
     }
     let affine = AffinePoint::from_sec1_point(&encoded);
     if affine.is_none().into() {
-        return Err(PakeError::InvalidInput("invalid P-256 point"));
+        return Err(PakeError::InvalidPoint);
     }
     Ok(affine.expect("validated above").into())
 }
@@ -189,7 +188,7 @@ impl OprfClientState for P256OprfClientState {
         {
             use subtle::ConstantTimeEq;
             if bool::from(z.ct_eq(&ProjectivePoint::IDENTITY)) {
-                return Err(PakeError::InvalidInput("evaluation element is identity"));
+                return Err(PakeError::IdentityPoint);
             }
         }
 
@@ -315,7 +314,7 @@ impl Oprf for P256Oprf {
         {
             use subtle::ConstantTimeEq;
             if bool::from(blinded.ct_eq(&ProjectivePoint::IDENTITY)) {
-                return Err(PakeError::InvalidInput("blinded element is identity"));
+                return Err(PakeError::IdentityPoint);
             }
         }
 

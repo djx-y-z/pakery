@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
+use curve25519_dalek::ristretto::RistrettoPoint;
 use curve25519_dalek::traits::Identity;
 use curve25519_dalek::Scalar;
 use pakery_core::crypto::oprf::{Oprf, OprfClientState};
@@ -13,7 +13,7 @@ use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::oprf_common::{expand_message_xmd, finalize_hash, i2osp_2};
-use crate::ristretto255::{mul, scalar_from_canonical_secret};
+use crate::ristretto255::{mul, point_from_bytes, scalar_from_canonical_secret};
 
 // RFC 9497 Section 4.1 — ristretto255-SHA512, base mode (0x00).
 const HASH_TO_GROUP_DST: &[u8] = b"HashToGroup-OPRFV1-\x00-ristretto255-SHA512";
@@ -35,18 +35,13 @@ impl OprfClientState for Ristretto255OprfClientState {
         password: &[u8],
         evaluated_bytes: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, PakeError> {
-        let z_bytes: [u8; 32] = evaluated_bytes
-            .try_into()
-            .map_err(|_| PakeError::InvalidInput("invalid evaluation element length"))?;
-        let z = CompressedRistretto(z_bytes)
-            .decompress()
-            .ok_or(PakeError::InvalidInput("invalid evaluation element"))?;
+        let z = point_from_bytes(evaluated_bytes)?;
 
         // Reject identity element as defense-in-depth: an identity evaluation
         // element would make the OPRF output independent of the password.
         {
             if bool::from(z.ct_eq(&RistrettoPoint::identity())) {
-                return Err(PakeError::InvalidInput("evaluation element is identity"));
+                return Err(PakeError::IdentityPoint);
             }
         }
 
@@ -172,17 +167,12 @@ impl Oprf for Ristretto255Oprf {
             return Err(PakeError::InvalidInput("OPRF key is zero"));
         }
 
-        let blinded_arr: [u8; 32] = blinded_bytes
-            .try_into()
-            .map_err(|_| PakeError::InvalidInput("invalid blinded element length"))?;
-        let blinded = CompressedRistretto(blinded_arr)
-            .decompress()
-            .ok_or(PakeError::InvalidInput("invalid blinded element"))?;
+        let blinded = point_from_bytes(blinded_bytes)?;
 
         // Reject identity element as defense-in-depth.
         {
             if bool::from(blinded.ct_eq(&RistrettoPoint::identity())) {
-                return Err(PakeError::InvalidInput("blinded element is identity"));
+                return Err(PakeError::IdentityPoint);
             }
         }
 

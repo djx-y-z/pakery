@@ -41,11 +41,9 @@ impl CpaceGroup for Ristretto255Group {
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self, PakeError> {
-        let arr: [u8; 32] = bytes.try_into().map_err(|_| PakeError::InvalidPoint)?;
-        let point = CompressedRistretto(arr)
-            .decompress()
-            .ok_or(PakeError::InvalidPoint)?;
-        Ok(Self { point })
+        Ok(Self {
+            point: point_from_bytes(bytes)?,
+        })
     }
 
     fn from_uniform_bytes(bytes: &[u8]) -> Result<Self, PakeError> {
@@ -104,6 +102,14 @@ impl CpaceGroup for Ristretto255Group {
     }
 }
 
+/// Deserialize a compressed ristretto255 point. The identity is a valid one.
+pub(crate) fn point_from_bytes(bytes: &[u8]) -> Result<RistrettoPoint, PakeError> {
+    let arr: [u8; 32] = bytes.try_into().map_err(|_| PakeError::InvalidPoint)?;
+    CompressedRistretto(arr)
+        .decompress()
+        .ok_or(PakeError::InvalidPoint)
+}
+
 /// `k * p`, constant time.
 ///
 /// Both operands are often secret, so they come in by reference. The operators
@@ -155,13 +161,10 @@ impl DhGroup for Ristretto255Dh {
         let scalar = Zeroizing::new(
             scalar_from_canonical_secret(sk).ok_or(PakeError::InvalidInput("invalid scalar"))?,
         );
-
-        let pk_bytes: [u8; 32] = pk
-            .try_into()
-            .map_err(|_| PakeError::InvalidInput("invalid public key length"))?;
-        let pk_point = CompressedRistretto(pk_bytes)
-            .decompress()
-            .ok_or(PakeError::InvalidInput("invalid public key point"))?;
+        if pakery_core::ct::declassify_choice(scalar.ct_eq(&Scalar::ZERO)) {
+            return Err(PakeError::InvalidInput("secret key is zero"));
+        }
+        let pk_point = point_from_bytes(pk)?;
 
         // The key and the shared point are wiped on every path out.
         let result = Zeroizing::new(mul(&pk_point, &scalar));

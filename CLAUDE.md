@@ -54,6 +54,7 @@ Outside the workspace: `fuzz/` (cargo-fuzz targets) and `dudect/` (timing benche
 - Reject identity/neutral group elements after every DH or scalar multiplication (`is_identity()` check). This is defense-in-depth.
 - Reject zero scalars before cryptographic operations (OPRF blind, OPRF key derivation).
 - Validate point encodings via `from_bytes()` before use; reject invalid encodings early.
+- Report a bad element from the peer as `PakeError::InvalidPoint` or `IdentityPoint`, and a bad argument of the caller, such as a zero key, as `InvalidInput`. `pakery-opaque` relies on the difference.
 
 ### Test-only APIs
 

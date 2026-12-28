@@ -32,6 +32,9 @@ impl DhGroup for P256Dh {
         // secret as well and its encoding below runs under taint. The key and
         // the shared point are wiped on every path out.
         let scalar = Zeroizing::new(scalar_from_bytes(sk)?);
+        if pakery_core::ct::declassify_choice(scalar.is_zero()) {
+            return Err(PakeError::InvalidInput("secret key is zero"));
+        }
         let pk_point = point_from_bytes(pk)?;
         let result = Zeroizing::new(mul(&pk_point, &scalar));
 

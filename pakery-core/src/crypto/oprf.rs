@@ -8,6 +8,8 @@ use zeroize::{Zeroize, Zeroizing};
 /// Client-side OPRF state held between blind and finalize.
 pub trait OprfClientState: Sized + Zeroize {
     /// Finalize the OPRF output given the password and server's evaluation.
+    ///
+    /// The errors for a bad evaluation are those of [`Oprf`].
     fn finalize(
         &self,
         password: &[u8],
@@ -16,6 +18,16 @@ pub trait OprfClientState: Sized + Zeroize {
 }
 
 /// An oblivious pseudorandom function.
+///
+/// # Errors
+///
+/// The error says whose input is bad, and callers rely on it:
+///
+/// - [`PakeError::InvalidPoint`]: the element the peer sent is not the encoding
+///   of a group element, or has the wrong length;
+/// - [`PakeError::IdentityPoint`]: that element is the identity;
+/// - [`PakeError::InvalidInput`]: this party's own key or password cannot be
+///   used.
 pub trait Oprf {
     /// The client state type held between blind and finalize.
     type ClientState: OprfClientState;
