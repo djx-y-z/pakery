@@ -72,6 +72,7 @@ python3 ci/test-check-graph-exclude.py
 python3 ci/check-graph-exclude.py
 python3 ci/test-check-ct-suppressions.py
 python3 ci/test-release.py
+python3 ci/test-fuzz-long.py    # needs age
 
 # After a change to a dependency or a version: fuzz/ and dudect/ are workspaces
 # with lockfiles of their own, and CI fails if one of the three falls behind.

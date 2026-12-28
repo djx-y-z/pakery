@@ -52,9 +52,8 @@ jobs:
                END { exit bad }' dudect-output.txt
       # The job is continue-on-error (workflow run stays green), so this fires
       # on a |t| > 5 detection, or on a run without usable values, without
-      # gating anything — mirroring the issue-open path fuzz-long and mutants
-      # already use, so an advisory leak signal is not buried in a step
-      # annotation.
+      # gating anything — mirroring the issue-open path mutants already uses,
+      # so an advisory leak signal is not buried in a step annotation.
       - name: Open or update GitHub issue
         if: failure()
         working-directory: dudect

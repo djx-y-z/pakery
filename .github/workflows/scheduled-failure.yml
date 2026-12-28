@@ -1,13 +1,14 @@
 name: Scheduled failure
 
 # A scheduled run has no pull request to turn red, so a failure shows only on
-# the Actions page. The fuzz and dudect workflows open an issue themselves, with
-# what they found, and the mutation workflow opens one for survivors. This opens
-# one for the rest: a constant-time run or an audit that failed, and a mutation
-# run that did, be it for survivors or because a shard broke.
+# the Actions page. The dudect workflow opens an issue itself, with what it
+# measured, and the mutation workflow opens one for survivors. This opens one for
+# the rest: a constant-time run, an audit or a fuzz run that failed, and a
+# mutation run that did, be it for survivors or because a shard broke. It names
+# only the run. That is on purpose for a fuzz run, whose finding is encrypted.
 on:
   workflow_run:
-    workflows: [CT, Security audit, Mutants]
+    workflows: [CT, Security audit, Mutants, Fuzz (scheduled)]
     types: [completed]
 
 permissions: {}

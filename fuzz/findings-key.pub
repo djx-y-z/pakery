@@ -1,0 +1,3 @@
+# What ci/fuzz-long.py encrypts findings to: the maintainer's SSH signing key,
+# as in https://api.github.com/users/djx-y-z/ssh_signing_keys.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPO9hq3tEjb687jnOeDIxdrrtleNyxVPE9SBLIQVWUFx

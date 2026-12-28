@@ -66,7 +66,7 @@ runs and the scheduled long runs share it via restore-key fallback.
 
 `.github/workflows/fuzz-long.yml` runs weekly (Monday 03:17 UTC) and on
 manual dispatch (the `max_total_time` input overrides the default 1800 s
-per target). Each target gets a fork-mode run:
+per target). For each target `ci/fuzz-long.py` starts a fork-mode run:
 
 ```bash
 cargo fuzz run <target> fuzz/corpus/<target> fuzz/seeds/<target> -s none -- \
@@ -76,21 +76,34 @@ cargo fuzz run <target> fuzz/corpus/<target> fuzz/seeds/<target> -s none -- \
 
 `-ignore_crashes=0` stops the fork server on the first failure — cargo-fuzz
 0.13 has no `--stop-after-first-failure` flag; this is the libFuzzer
-equivalent. After a clean run the corpus is minimized in place with
-`cargo fuzz cmin <target> -s none` and saved back to the shared
+equivalent. After a clean run the script minimizes the corpus in place with
+`cargo fuzz cmin <target> -s none`, and it is saved back to the shared
 `fuzz-corpus-<target>-*` cache. A failed run does **not** save its corpus
 (the cache post step skips on failure), so crashing inputs never pollute
 the shared corpus.
 
-**On findings** the job uploads `fuzz/artifacts/<target>/` as a run
-artifact and opens a GitHub issue titled
-`Scheduled fuzz failure: <target>` (or comments on the open one — no
-duplicates). To triage: download the artifact, drop the crash file into
-`fuzz/artifacts/<target>/`, and reproduce with
+**On findings** the job fails without saying what it found. A failing input
+can be a vulnerability, and everybody can read the log and the artifacts of a
+run. So the script encrypts the fuzzer's output and the inputs to the key in
+`fuzz/findings-key.pub`, the maintainer's SSH key, and that file is the run's
+artifact `fuzz-findings-<target>`. After a scheduled run
+`.github/workflows/scheduled-failure.yml` opens an issue that names the run and
+nothing else. The maintainer reads the finding with [age](https://age-encryption.org)
+and reproduces it:
 
 ```bash
-cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<crash-file> -s none
+gh run download <run-id> --name fuzz-findings-<target>
+age -d -i <private-key> <target>.tar.gz.age | tar -xz    # <target>/log, <target>/inputs/
+cargo +nightly fuzz run <target> <target>/inputs/<crash-file> -s none
 ```
+
+If it is a vulnerability, handle it as `SECURITY.md` says: in a draft advisory,
+not in an issue or a pull request. To let someone else read the findings, replace
+the key with another one. It can be an SSH public key, without the comment that
+often follows it, or an `age` one.
+
+The short runs in `.github/workflows/fuzz.yml` do show what they find, because
+the author of a pull request has to see what the change broke.
 
 **Coverage** (advisory, never blocks): after the long jobs, a follow-up job
 replays each target's corpus + seeds under instrumentation and uploads

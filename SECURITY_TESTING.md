@@ -58,7 +58,8 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
   `pakery-tests` pulls in are taken out of both graphs, and
   `ci/check-graph-exclude.py` fails if a published crate ever reaches one.
   `scheduled-failure.yml` opens an issue when a cron run of the audit, of the
-  constant-time check or of the mutation tests does not pass.
+  constant-time check, of the mutation tests or of the long fuzz run does not
+  pass.
 - Code-level: `#![forbid(unsafe_code)]` everywhere, `subtle::ct_eq` on all
   secret comparisons, `zeroize` discipline, exact-length guards on all 8 OPAQUE
   `deserialize` fns, identity-point rejection after every DH/scalar-mult.
@@ -130,8 +131,9 @@ plus full protocol state machines fed adversarial peer messages.
   and its seed directory must be committed: both workflows pass it.
 - **CI:** `.github/workflows/fuzz.yml` (PR smoke, 60 s/target) and
   `.github/workflows/fuzz-long.yml` (weekly + dispatch, fork mode, `cmin`
-  corpus minimization, advisory coverage report; opens/updates a GitHub issue
-  on findings).
+  corpus minimization, advisory coverage report). What the long run finds is
+  not shown: `ci/fuzz-long.py` encrypts it for the maintainer, and an issue
+  names only the run. `fuzz/README.md` says how to read a finding.
 - **Run:** see `fuzz/README.md`. On CI always pass
   `--target x86_64-unknown-linux-gnu` — the prebuilt cargo-fuzz binary is
   musl-static and would otherwise default `--target` to musl.

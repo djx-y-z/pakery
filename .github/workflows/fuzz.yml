@@ -15,6 +15,19 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The scheduled run is the only one that uses this script, and a mistake in it
+  # would show a finding to everybody.
+  long-run-script:
+    name: Script of the scheduled run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+      - run: python3 ci/test-fuzz-long.py
+
   smoke:
     name: Smoke (${{ matrix.target }})
     runs-on: ubuntu-latest
@@ -53,6 +66,8 @@ jobs:
           cargo fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} \
             fuzz/corpus/${{ matrix.target }} fuzz/seeds/${{ matrix.target }} \
             -s none -- -max_total_time=60
+      # In the open, unlike what the scheduled run finds: the author of a pull
+      # request has to see what the change broke.
       - name: Upload crash artifacts
         if: failure()
         uses: actions/upload-artifact@v7
