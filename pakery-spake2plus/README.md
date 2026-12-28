@@ -50,26 +50,30 @@ impl Spake2PlusCiphersuite for MySpake2PlusSuite {
 // failure, which never happens on a real OS).
 let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
 
-// Derive the password scalars as RFC 9383 Section 3.2 recommends: a password
-// hash over the password and both identities, each with its length
+// The client does this when it registers and again at every login. It derives the
+// password scalars as RFC 9383 Section 3.2 recommends: with a password hash over
+// the password and both identities, each with its length
 let lv = |s: &[u8]| [&(s.len() as u64).to_le_bytes()[..], s].concat();
 let input = [lv(b"password"), lv(b"client"), lv(b"server")].concat();
 let hash = Argon2idKsf::stretch(&input, 128).unwrap();
 let w0 = Ristretto255Group::scalar_from_wide_bytes(&hash[..64]).unwrap();
 let w1 = Ristretto255Group::scalar_from_wide_bytes(&hash[64..]).unwrap();
 
-// The server stores `w0` and L = w1 * G. It must not keep `w1` or `hash`: whoever
-// stole one of those as well could log in without guessing the password
-let l_bytes = compute_verifier::<MySpake2PlusSuite>(&w1);
+// At registration the server gets `w0` and L = w1 * G, and stores them. It must
+// not keep `w1` or `hash`: whoever stole one of those as well could log in without
+// guessing the password
+let stored_w0 = Ristretto255Group::scalar_to_bytes(&w0);
+let stored_l = compute_verifier::<MySpake2PlusSuite>(&w1);
 
 // Prover (client) starts
 let (share_p, prover_state) = Prover::<MySpake2PlusSuite>::start(
     &w0, &w1, b"context", b"client", b"server", &mut rng,
 ).unwrap();
 
-// Verifier (server) starts and produces confirmation
+// Verifier (server) reads its record, starts and produces confirmation
+let server_w0 = Ristretto255Group::scalar_from_bytes(&stored_w0).unwrap();
 let (share_v, confirm_v, verifier_state) = Verifier::<MySpake2PlusSuite>::start(
-    &share_p, &w0, &l_bytes, b"context", b"client", b"server", &mut rng,
+    &share_p, &server_w0, &stored_l, b"context", b"client", b"server", &mut rng,
 ).unwrap();
 
 // Prover finishes and verifies server's confirmation

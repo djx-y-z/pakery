@@ -64,7 +64,8 @@ pub struct Verifier<C: Spake2PlusCiphersuite>(core::marker::PhantomData<C>);
 impl<C: Spake2PlusCiphersuite> Verifier<C> {
     /// Start the SPAKE2+ protocol as the Verifier.
     ///
-    /// `w0` is the password-derived scalar stored during registration.
+    /// `w0` is the password-derived scalar stored during registration, read back
+    /// with [`scalar_from_bytes`](CpaceGroup::scalar_from_bytes).
     /// `l_bytes` is the verifier point `L = w1*G` stored during registration.
     ///
     /// Returns `(shareV_bytes, confirmV, state)` where `shareV_bytes` and `confirmV`
