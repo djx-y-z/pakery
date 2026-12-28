@@ -249,10 +249,12 @@ previous version of another.
 `.github/workflows/publish.yml` first runs CI, the constant-time check, the
 security audit and the fuzz smoke run on the tagged commit, and builds all six
 crates from their packages, in jobs that have no secrets. Only then does
-`ci/publish.py` upload them, in the one job that has the crates.io token and
-that compiles nothing. If a release stops halfway, re-run the failed job: crates
-that are already on crates.io are skipped, provided they were published from the
-same commit.
+`ci/publish.py` upload them, in the one job that has a crates.io token and that
+compiles nothing. No token is stored: the job gets one from crates.io through
+[trusted publishing](https://crates.io/docs/trusted-publishing), which is set up
+in the settings of each crate. If a release stops halfway, re-run the failed
+job: crates that are already on crates.io are skipped, provided they were
+published from the same commit.
 
 The order of publication is the list in `ci/publish.py`:
 

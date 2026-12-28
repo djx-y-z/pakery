@@ -62,20 +62,33 @@ jobs:
       - name: Package and build every crate
         run: cargo publish --workspace --dry-run --locked --all-features
 
-  # The only job that sees the registry token. It compiles nothing and uses no
-  # third-party action: whatever runs here could take the token along. The
-  # runner's own cargo is enough to pack and upload.
+  # The only job that gets a token for crates.io. No token is stored: each of the
+  # six crates names this repository, this workflow and this environment as its
+  # trusted publisher, and crates.io gives the job a token for them that lasts
+  # half an hour. The job compiles nothing, and its one third-party action is
+  # named by commit: whatever runs here could take the token along. The runner's
+  # own cargo is enough to pack and upload.
   publish:
     name: Publish to crates.io
     needs: [ci, ct, audit, fuzz, package]
     runs-on: ubuntu-latest
     environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
+      # The token is for the crates whose settings name this workflow. With none
+      # of them, crates.io refuses here. A single crate that is missing fails at
+      # its own upload: correct its settings and re-run the job. The action
+      # revokes the token when the job ends.
+      - name: Get a token from crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish crates
         run: python3 ci/publish.py
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   # Not `--generate-notes`: it summarises the pull requests merged since
   # the previous tag, and a release commit pushed straight to `main` has
