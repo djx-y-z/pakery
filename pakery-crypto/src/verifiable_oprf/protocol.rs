@@ -160,6 +160,13 @@ impl<G: VoprfGroup> Clone for Elem<G> {
 
 impl<G: VoprfGroup> Copy for Elem<G> {}
 
+impl<G: VoprfGroup> Zeroize for Elem<G> {
+    fn zeroize(&mut self) {
+        self.point.zeroize();
+        self.bytes.zeroize();
+    }
+}
+
 /// One `(C[i], D[i])` pair of a DLEQ statement `k * C[i] == D[i]`.
 ///
 /// Both encodings are public. The coordinates of a point that this side has
@@ -731,6 +738,10 @@ impl<G: VoprfGroup> Zeroize for ClientStateCore<G> {
         self.blind.zeroize();
         self.input_element.zeroize();
         self.blinded.point.zeroize();
+        // Public, but the unused bytes of a `None` are undefined, and wiping the
+        // `Option` would leave a `None` again. So an element goes in, and is
+        // wiped there.
+        self.tweaked_key.get_or_insert(self.blinded).zeroize();
     }
 }
 
@@ -1073,12 +1084,17 @@ pub(crate) mod test_support {
         bool::from(server.sk.ct_eq(&G::scalar_zero()))
     }
 
-    /// Whether a client state's secrets are wiped: a zero blind, and the
-    /// identity in place of the input element and of the blinded one.
+    /// Whether a client state is wiped: a zero blind, the identity in place of
+    /// the input element and of the blinded one, and an element of nothing but
+    /// zeros and the identity where the tweaked key is, or would be.
     pub(crate) fn state_is_wiped<G: VoprfGroup>(state: &ClientStateCore<G>) -> bool {
         bool::from(state.blind.ct_eq(&G::scalar_zero()))
             && bool::from(state.input_element.ct_eq(&G::identity()))
             && bool::from(state.blinded.point.ct_eq(&G::identity()))
+            && state.tweaked_key.as_ref().is_some_and(|key| {
+                bool::from(key.point.ct_eq(&G::identity()))
+                    && key.bytes.as_ref().iter().all(|b| *b == 0)
+            })
     }
 
     /// Whether wiping a pair of these two elements leaves the identity in place
