@@ -80,11 +80,12 @@ jobs:
 
   # Advisory: replay the (freshly grown) corpus under coverage
   # instrumentation and publish per-target llvm-cov summaries, to spot dead
-  # corners the fuzzers never reach. Never blocks the workflow.
+  # corners the fuzzers never reach. Never blocks the workflow. Only after
+  # every fuzz job has passed: everybody can read this log, and a replay that
+  # crashes shows its input.
   coverage:
     name: Coverage report
     needs: long
-    if: always()
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 60
