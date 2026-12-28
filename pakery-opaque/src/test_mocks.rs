@@ -2,15 +2,21 @@
 //!
 //! Only the associated types matter: the mock OPRF client state is a plain
 //! `[u8; 32]` wrapper so tests can construct protocol states directly and
-//! inspect the bytes after `.zeroize()`. No cryptographic operation is ever
-//! called.
+//! inspect the bytes after `.zeroize()`. The two operations that a test calls,
+//! `Kdf::expand` and `Oprf::derive_key`, return their own call as text.
 
 use crate::ciphersuite::OpaqueCiphersuite;
+use alloc::string::ToString;
 use alloc::vec::Vec;
 use pakery_core::crypto::{DhGroup, Hash, Kdf, Ksf, Mac, Oprf, OprfClientState};
 use pakery_core::PakeError;
 use rand_core::CryptoRng;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+/// `name(arg, arg)`.
+fn call(name: &str, args: &[&[u8]]) -> Zeroizing<Vec<u8>> {
+    Zeroizing::new([name.as_bytes(), b"(", &args.join(&b", "[..]), b")"].concat())
+}
 
 #[derive(Clone)]
 pub(crate) struct MockHash;
@@ -37,8 +43,8 @@ impl Kdf for MockKdf {
     fn extract(_salt: &[u8], _ikm: &[u8]) -> Zeroizing<Vec<u8>> {
         unimplemented!()
     }
-    fn expand(_prk: &[u8], _info: &[u8], _len: usize) -> Result<Zeroizing<Vec<u8>>, PakeError> {
-        unimplemented!()
+    fn expand(prk: &[u8], info: &[u8], len: usize) -> Result<Zeroizing<Vec<u8>>, PakeError> {
+        Ok(call("Expand", &[prk, info, len.to_string().as_bytes()]))
     }
 }
 
@@ -89,12 +95,12 @@ impl OprfClientState for MockOprfClientState {
     }
 }
 
-pub(crate) struct MockOprf;
+pub(crate) struct MockOprf<const NOK: usize = 32>;
 
-impl Oprf for MockOprf {
+impl<const NOK: usize> Oprf for MockOprf<NOK> {
     type ClientState = MockOprfClientState;
 
-    const KEY_LEN: usize = 32;
+    const KEY_LEN: usize = NOK;
     const ELEMENT_LEN: usize = 32;
     const OUTPUT_LEN: usize = 64;
 
@@ -107,8 +113,8 @@ impl Oprf for MockOprf {
     fn server_evaluate(_oprf_key: &[u8], _blinded_bytes: &[u8]) -> Result<Vec<u8>, PakeError> {
         unimplemented!()
     }
-    fn derive_key(_seed: &[u8], _info: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
-        unimplemented!()
+    fn derive_key(seed: &[u8], info: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
+        Ok(call("DeriveKey", &[seed, info]))
     }
 }
 
@@ -120,20 +126,20 @@ impl Ksf for MockKsf {
     }
 }
 
-pub(crate) struct MockSuite;
+pub(crate) struct MockSuite<const NOK: usize = 32>;
 
-impl OpaqueCiphersuite for MockSuite {
+impl<const NOK: usize> OpaqueCiphersuite for MockSuite<NOK> {
     type Hash = MockHash;
     type Kdf = MockKdf;
     type Mac = MockMac;
     type Dh = MockDh;
-    type Oprf = MockOprf;
+    type Oprf = MockOprf<NOK>;
     type Ksf = MockKsf;
 
     const NN: usize = 32;
     const NSEED: usize = 32;
     const NOE: usize = 32;
-    const NOK: usize = 32;
+    const NOK: usize = NOK;
     const NM: usize = 64;
     const NH: usize = 64;
     const NPK: usize = 32;

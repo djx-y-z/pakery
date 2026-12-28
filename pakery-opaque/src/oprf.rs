@@ -54,15 +54,11 @@ pub fn oprf_server_evaluate<C: OpaqueCiphersuite>(
 /// Derive an OPRF key from the server's oprf_seed and a credential identifier.
 ///
 /// ```text
-/// seed = Expand(oprf_seed, concat(credential_id, "OprfKey"), Nseed)
+/// seed = Expand(oprf_seed, concat(credential_id, "OprfKey"), Nok)
 /// (oprf_key, _) = OPRF.DeriveKeyPair(seed, "OPAQUE-DeriveKeyPair")
 /// ```
 ///
-/// RFC 9807 (Sections 5.2.2 and 6.3.2.2) expands to `Nok` bytes here, not
-/// `Nseed`, while RFC 9497 gives `DeriveKeyPair` a seed of 32 bytes. Both
-/// lengths are 32 in every suite of pakery-crypto. A suite whose `Nok` is
-/// another gets a different OPRF key here than from an implementation that
-/// uses `Nok`.
+/// See RFC 9807 Sections 5.2.2 and 6.3.2.2.
 pub fn derive_oprf_key<C: OpaqueCiphersuite>(
     oprf_seed: &[u8],
     credential_id: &[u8],
@@ -73,7 +69,7 @@ pub fn derive_oprf_key<C: OpaqueCiphersuite>(
     info.extend_from_slice(b"OprfKey");
 
     // oprf_seed is used directly as the PRK for KDF-Expand
-    let seed = C::Kdf::expand(oprf_seed, &info, C::NSEED)?;
+    let seed = C::Kdf::expand(oprf_seed, &info, C::NOK)?;
 
     // Use OPRF DeriveKeyPair to get the actual scalar key
     Ok(C::Oprf::derive_key(&seed, b"OPAQUE-DeriveKeyPair")?)
@@ -93,5 +89,16 @@ mod tests {
         };
         state.zeroize();
         assert_eq!(state.state.blind, [0u8; 32]);
+    }
+
+    /// In a suite whose `Nok` is not `Nseed`: all suites of pakery-crypto have 32
+    /// for both, so they cannot tell the two apart.
+    #[test]
+    fn the_seed_of_the_oprf_key_has_nok_bytes() {
+        let key = derive_oprf_key::<MockSuite<48>>(b"seed", b"alice").unwrap();
+        assert_eq!(
+            *key,
+            b"DeriveKey(Expand(seed, aliceOprfKey, 48), OPAQUE-DeriveKeyPair)"
+        );
     }
 }

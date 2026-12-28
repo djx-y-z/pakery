@@ -66,5 +66,8 @@ pub trait Oprf {
     fn server_evaluate(oprf_key: &[u8], blinded_bytes: &[u8]) -> Result<Vec<u8>, PakeError>;
 
     /// Derive an OPRF key from a seed and info string.
+    ///
+    /// OPAQUE calls this with a seed of [`KEY_LEN`](Self::KEY_LEN) bytes, although
+    /// RFC 9497 describes one of 32 bytes.
     fn derive_key(seed: &[u8], info: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError>;
 }
