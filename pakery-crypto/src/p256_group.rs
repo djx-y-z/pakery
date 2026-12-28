@@ -240,6 +240,11 @@ mod tests {
         };
         element.zeroize();
         assert!(element.is_identity());
+        // An element can equal the identity and still keep a coordinate.
+        assert_eq!(
+            alloc::format!("{:?}", element.point),
+            alloc::format!("{:?}", ProjectivePoint::IDENTITY)
+        );
     }
 
     /// `random_scalar` draws exactly 32 bytes per candidate, redraws on one

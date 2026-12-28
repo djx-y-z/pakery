@@ -118,8 +118,9 @@ exclude_re = [
     # A dependency bump could change that, so the test
     # `curve_defaults_are_the_identity_and_zero` in each suite file asserts it
     # against the crates' own constants, and fails before this entry could
-    # hide a real mutant.
-    "verifiable_oprf/suite_(p256|ristretto255)\\.rs:.*replace <impl VoprfGroup for (P256|Ristretto255)>::(identity|scalar_zero) -> (ProjectivePoint|RistrettoPoint|Scalar) with Default::default\\(\\)$",
+    # hide a real mutant. `Point` is this crate's newtype around
+    # `RistrettoPoint`, and derives its `Default` from it.
+    "verifiable_oprf/suite_(p256|ristretto255)\\.rs:.*replace <impl VoprfGroup for (P256|Ristretto255)>::(identity|scalar_zero) -> (ProjectivePoint|Point|Scalar) with Default::default\\(\\)$",
 ]
 
 # Floor on the auto-computed per-mutant test timeout. Mutants that break the

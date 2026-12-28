@@ -13,7 +13,7 @@ use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::oprf_common::{expand_message_xmd, finalize_hash, i2osp_2};
-use crate::ristretto255::{mul, point_from_bytes, scalar_from_canonical_secret};
+use crate::ristretto255::{mul, point_from_bytes, scalar_from_canonical_secret, Point};
 
 // RFC 9497 Section 4.1 — ristretto255-SHA512, base mode (0x00).
 const HASH_TO_GROUP_DST: &[u8] = b"HashToGroup-OPRFV1-\x00-ristretto255-SHA512";
@@ -40,7 +40,7 @@ impl OprfClientState for Ristretto255OprfClientState {
         // Reject identity element as defense-in-depth: an identity evaluation
         // element would make the OPRF output independent of the password.
         {
-            if bool::from(z.ct_eq(&RistrettoPoint::identity())) {
+            if bool::from(z.ct_eq(&Point(RistrettoPoint::identity()))) {
                 return Err(PakeError::IdentityPoint);
             }
         }
@@ -69,19 +69,19 @@ impl OprfClientState for Ristretto255OprfClientState {
 /// Ristretto255 OPRF (RFC 9497, base mode).
 pub struct Ristretto255Oprf;
 
-/// Hash an arbitrary input to a `RistrettoPoint`.
-fn hash_to_group(input: &[u8]) -> Result<RistrettoPoint, PakeError> {
+/// Hash an arbitrary input to a point.
+fn hash_to_group(input: &[u8]) -> Result<Point, PakeError> {
     // The uniform bytes are a hash of the password: both buffers are wiped on
     // drop rather than freed as they are.
     let uniform = expand_message_xmd::<Sha512>(&[input], HASH_TO_GROUP_DST, 64)?;
     let mut wide = Zeroizing::new([0u8; 64]);
     wide.copy_from_slice(&uniform);
-    Ok(RistrettoPoint::from_uniform_bytes(&wide))
+    Ok(Point(RistrettoPoint::from_uniform_bytes(&wide)))
 }
 
 /// The second half of `Blind` (RFC 9497 Section 3.3.1): refuse an input that
 /// was hashed to the identity, then blind it.
-fn blind_element(t: &RistrettoPoint, r: &Scalar) -> Result<RistrettoPoint, PakeError> {
+fn blind_element(t: &RistrettoPoint, r: &Scalar) -> Result<Point, PakeError> {
     // ctgrind: the rejection is a public protocol abort.
     if pakery_core::ct::declassify_choice(t.ct_eq(&RistrettoPoint::identity())) {
         return Err(PakeError::InvalidInput("password hashes to the identity"));
@@ -172,7 +172,7 @@ impl Oprf for Ristretto255Oprf {
 
         // Reject identity element as defense-in-depth.
         {
-            if bool::from(blinded.ct_eq(&RistrettoPoint::identity())) {
+            if bool::from(blinded.ct_eq(&Point(RistrettoPoint::identity()))) {
                 return Err(PakeError::IdentityPoint);
             }
         }
@@ -247,7 +247,7 @@ mod tests {
             .into_option()
             .unwrap();
         let t = hash_to_group(&input).unwrap();
-        let blinded = blind * t;
+        let blinded = blind * *t;
         assert_eq!(blinded.compress().to_bytes().to_vec(), expected_blinded);
 
         // Server evaluate
@@ -277,7 +277,7 @@ mod tests {
             .into_option()
             .unwrap();
         let t = hash_to_group(&input).unwrap();
-        let blinded = blind * t;
+        let blinded = blind * *t;
         assert_eq!(blinded.compress().to_bytes().to_vec(), expected_blinded);
 
         // Server evaluate

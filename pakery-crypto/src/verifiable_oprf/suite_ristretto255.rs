@@ -13,6 +13,7 @@ use super::api::{poprf_types, voprf_types};
 use super::protocol::{ModeDsts, VoprfGroup};
 use super::VoprfError;
 use crate::oprf_common::expand_message_xmd;
+use crate::ristretto255::{self, Point};
 
 /// The ristretto255-SHA512 group (private suite marker).
 pub(crate) struct Ristretto255;
@@ -28,7 +29,7 @@ fn xmd64(msg: &[&[u8]], dst: &[u8]) -> Zeroizing<[u8; 64]> {
 
 impl VoprfGroup for Ristretto255 {
     type Scalar = Scalar;
-    type Point = RistrettoPoint;
+    type Point = Point;
     type Hash = Sha512;
     type Element = [u8; 32];
     type Output = [u8; 64];
@@ -52,20 +53,20 @@ impl VoprfGroup for Ristretto255 {
         nonce: b"pakery-DLEQNonce-OPRFV1-\x02-ristretto255-SHA512",
     };
 
-    fn identity() -> RistrettoPoint {
-        RistrettoPoint::identity()
+    fn identity() -> Point {
+        Point(RistrettoPoint::identity())
     }
 
-    fn mul_base(k: &Scalar) -> RistrettoPoint {
-        RistrettoPoint::mul_base(k)
+    fn mul_base(k: &Scalar) -> Point {
+        Point(RistrettoPoint::mul_base(k))
     }
 
-    fn mul(p: &RistrettoPoint, k: &Scalar) -> RistrettoPoint {
-        p * k
+    fn mul(p: &Point, k: &Scalar) -> Point {
+        ristretto255::mul(p, k)
     }
 
-    fn add(a: &RistrettoPoint, b: &RistrettoPoint) -> RistrettoPoint {
-        a + b
+    fn add(Point(a): &Point, Point(b): &Point) -> Point {
+        Point(a + b)
     }
 
     fn scalar_zero() -> Scalar {
@@ -117,8 +118,11 @@ impl VoprfGroup for Ristretto255 {
 
     /// `hash_to_ristretto255` (RFC 9380 Appendix B): `expand_message_xmd`
     /// with SHA-512 to 64 bytes, then the RFC 9496 one-way map.
-    fn hash_to_group(input: &[u8], dst: &[u8]) -> Result<RistrettoPoint, VoprfError> {
-        Ok(RistrettoPoint::from_uniform_bytes(&xmd64(&[input], dst)))
+    fn hash_to_group(input: &[u8], dst: &[u8]) -> Result<Point, VoprfError> {
+        Ok(Point(RistrettoPoint::from_uniform_bytes(&xmd64(
+            &[input],
+            dst,
+        ))))
     }
 
     /// RFC 9497 §4.1: 64 bytes of `expand_message_xmd`, little-endian, mod `l`.
@@ -126,7 +130,7 @@ impl VoprfGroup for Ristretto255 {
         Scalar::from_bytes_mod_order_wide(&xmd64(msg, dst))
     }
 
-    fn encode_element_unchecked(p: &RistrettoPoint) -> [u8; 32] {
+    fn encode_element_unchecked(p: &Point) -> [u8; 32] {
         // The point can be secret (the unblinded element): the compressed form
         // is wiped; the returned array is the caller's.
         Zeroizing::new(p.compress()).to_bytes()
@@ -134,10 +138,10 @@ impl VoprfGroup for Ristretto255 {
 
     /// RFC 9496 §4.3.1 `Decode`, which accepts only canonical encodings, then
     /// the identity check RFC 9497 §4.1 adds. The data is public.
-    fn decode_element(bytes: &[u8]) -> Option<RistrettoPoint> {
+    fn decode_element(bytes: &[u8]) -> Option<Point> {
         let bytes: [u8; 32] = bytes.try_into().ok()?;
-        let point = CompressedRistretto(bytes).decompress()?;
-        if bool::from(point.ct_eq(&RistrettoPoint::identity())) {
+        let point = Point(CompressedRistretto(bytes).decompress()?);
+        if bool::from(point.ct_eq(&Self::identity())) {
             return None;
         }
         Some(point)
@@ -263,10 +267,11 @@ mod tests {
     /// mutant.
     #[test]
     fn curve_defaults_are_the_identity_and_zero() {
+        use crate::ristretto255::Point;
         use curve25519_dalek::ristretto::RistrettoPoint;
         use curve25519_dalek::traits::Identity;
         use curve25519_dalek::Scalar;
-        assert_eq!(RistrettoPoint::default(), RistrettoPoint::identity());
+        assert_eq!(Point::default().0, RistrettoPoint::identity());
         assert_eq!(Scalar::default(), Scalar::ZERO);
     }
 

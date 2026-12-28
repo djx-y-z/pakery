@@ -1,19 +1,48 @@
 //! Ristretto255 implementations of CpaceGroup and DhGroup traits.
 
 use alloc::vec::Vec;
+use core::ops::Deref;
 use curve25519_dalek::constants::RISTRETTO_BASEPOINT_POINT;
 use curve25519_dalek::ristretto::CompressedRistretto;
+use curve25519_dalek::traits::Identity;
 use curve25519_dalek::{RistrettoPoint, Scalar};
 use pakery_core::crypto::dh::DhGroup;
 use pakery_core::crypto::group::CpaceGroup;
 use pakery_core::PakeError;
 use rand_core::CryptoRng;
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+/// A point that this crate wipes. An optimization barrier follows the wipe, so
+/// the compiler has to keep all of it, whatever the build profile.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct Point(pub(crate) RistrettoPoint);
+
+impl Zeroize for Point {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+        zeroize::optimization_barrier(self);
+    }
+}
+
+impl Deref for Point {
+    type Target = RistrettoPoint;
+
+    fn deref(&self) -> &RistrettoPoint {
+        &self.0
+    }
+}
+
+impl ConstantTimeEq for Point {
+    fn ct_eq(&self, other: &Self) -> Choice {
+        self.0.ct_eq(&other.0)
+    }
+}
 
 /// Ristretto255 group element for CPace. Wiped on drop.
 #[derive(Clone, PartialEq, Zeroize, ZeroizeOnDrop)]
 pub struct Ristretto255Group {
-    point: RistrettoPoint,
+    point: Point,
 }
 
 impl CpaceGroup for Ristretto255Group {
@@ -26,10 +55,8 @@ impl CpaceGroup for Ristretto255Group {
     }
 
     fn is_identity(&self) -> bool {
-        use curve25519_dalek::traits::Identity;
-        use subtle::ConstantTimeEq;
         // ctgrind: the identity-rejection outcome is a public protocol abort.
-        pakery_core::ct::declassify_choice(self.point.ct_eq(&RistrettoPoint::identity()))
+        pakery_core::ct::declassify_choice(self.point.ct_eq(&Point(RistrettoPoint::identity())))
     }
 
     fn to_bytes(&self) -> Vec<u8> {
@@ -51,7 +78,7 @@ impl CpaceGroup for Ristretto255Group {
             .try_into()
             .map_err(|_| PakeError::InvalidInput("from_uniform_bytes requires 64 bytes"))?;
         Ok(Self {
-            point: RistrettoPoint::from_uniform_bytes(arr),
+            point: Point(RistrettoPoint::from_uniform_bytes(arr)),
         })
     }
 
@@ -71,12 +98,14 @@ impl CpaceGroup for Ristretto255Group {
 
     fn add(&self, other: &Self) -> Self {
         Self {
-            point: self.point + other.point,
+            point: Point(self.point.0 + other.point.0),
         }
     }
 
     fn negate(&self) -> Self {
-        Self { point: -self.point }
+        Self {
+            point: Point(-self.point.0),
+        }
     }
 
     fn basepoint_mul(scalar: &Scalar) -> Self {
@@ -102,10 +131,11 @@ impl CpaceGroup for Ristretto255Group {
 }
 
 /// Deserialize a compressed ristretto255 point. The identity is a valid one.
-pub(crate) fn point_from_bytes(bytes: &[u8]) -> Result<RistrettoPoint, PakeError> {
+pub(crate) fn point_from_bytes(bytes: &[u8]) -> Result<Point, PakeError> {
     let arr: [u8; 32] = bytes.try_into().map_err(|_| PakeError::InvalidPoint)?;
     CompressedRistretto(arr)
         .decompress()
+        .map(Point)
         .ok_or(PakeError::InvalidPoint)
 }
 
@@ -114,8 +144,8 @@ pub(crate) fn point_from_bytes(bytes: &[u8]) -> Result<RistrettoPoint, PakeError
 /// Both operands are often secret, so they come in by reference. The operators
 /// also take them by value, and the copies such a call makes land where no code
 /// can wipe them.
-pub(crate) fn mul(p: &RistrettoPoint, k: &Scalar) -> RistrettoPoint {
-    p * k
+pub(crate) fn mul(p: &RistrettoPoint, k: &Scalar) -> Point {
+    Point(p * k)
 }
 
 /// Parse a canonical ristretto255 scalar from secret bytes, keeping it secret.
@@ -159,17 +189,13 @@ impl DhGroup for Ristretto255Dh {
     const PK_LEN: usize = 32;
 
     fn validate_public_key(pk: &[u8]) -> Result<(), PakeError> {
-        use curve25519_dalek::traits::Identity;
-        use subtle::ConstantTimeEq;
-        if bool::from(point_from_bytes(pk)?.ct_eq(&RistrettoPoint::identity())) {
+        if bool::from(point_from_bytes(pk)?.ct_eq(&Point(RistrettoPoint::identity()))) {
             return Err(PakeError::IdentityPoint);
         }
         Ok(())
     }
 
     fn diffie_hellman(sk: &[u8], pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
-        use curve25519_dalek::traits::Identity;
-        use subtle::ConstantTimeEq;
         // A reference, not a copy. ctgrind: the secret key stays secret
         // through the parse (only the accept/reject decision is
         // declassified), so the DH result is secret as well.
@@ -187,7 +213,7 @@ impl DhGroup for Ristretto255Dh {
         // The key and the shared point are wiped on every path out.
         let result = Zeroizing::new(mul(&pk_point, &scalar));
         // ctgrind: the identity-rejection outcome is a public protocol abort.
-        if pakery_core::ct::declassify_choice(result.ct_eq(&RistrettoPoint::identity())) {
+        if pakery_core::ct::declassify_choice(result.ct_eq(&Point(RistrettoPoint::identity()))) {
             return Err(PakeError::IdentityPoint);
         }
         let compressed = Zeroizing::new(result.compress());
@@ -232,7 +258,6 @@ impl DhGroup for Ristretto255Dh {
     }
 
     fn public_key_from_private(sk: &[u8]) -> Result<Vec<u8>, PakeError> {
-        use subtle::ConstantTimeEq;
         // A reference, not a copy. ctgrind: the key stays secret through the
         // parse; only the accept/reject decision is declassified.
         let sk: &[u8; 32] = sk
@@ -260,10 +285,16 @@ mod tests {
         fn wiped_on_drop<T: ZeroizeOnDrop>() {}
         wiped_on_drop::<Ristretto255Group>();
         let mut element = Ristretto255Group {
-            point: RISTRETTO_BASEPOINT_POINT,
+            point: Point(RISTRETTO_BASEPOINT_POINT),
         };
         element.zeroize();
         assert!(element.is_identity());
+        // An element can equal the identity and still keep a coordinate.
+        let identity = RistrettoPoint::identity();
+        assert_eq!(
+            alloc::format!("{:?}", element.point.0),
+            alloc::format!("{identity:?}")
+        );
     }
 
     /// `scalar_to_bytes` must produce the canonical 32-byte little-endian
