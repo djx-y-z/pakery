@@ -78,7 +78,7 @@ pub use oprf_ristretto::Ristretto255Oprf;
 #[cfg(feature = "ristretto255")]
 pub use ristretto255::{Ristretto255Dh, Ristretto255Group};
 #[cfg(feature = "ristretto255")]
-pub use spake2_constants::{SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED, SPAKE2_S_COMPRESSED};
+pub use spake2_constants::{SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED};
 #[cfg(any(feature = "ristretto255", feature = "p256"))]
 pub use verifiable_oprf::VoprfError;
 #[cfg(feature = "ristretto255")]

@@ -32,7 +32,6 @@ pakery-crypto = { version = "0.6", features = ["ristretto255"] }
 | `HmacSha512` | `Mac` |
 | `SPAKE2_M_COMPRESSED` | SPAKE2 M constant |
 | `SPAKE2_N_COMPRESSED` | SPAKE2 N constant |
-| `SPAKE2_S_COMPRESSED` | SPAKE2 S constant (symmetric mode) |
 
 ### P-256 (`p256` feature)
 
