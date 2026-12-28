@@ -12,7 +12,7 @@ use rand_core::CryptoRng;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 /// Server's long-term configuration: OPRF seed and authentication keypair.
-#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct ServerSetup<C: OpaqueCiphersuite> {
     oprf_seed: Vec<u8>,
     server_private_key: Vec<u8>,
@@ -23,6 +23,19 @@ pub struct ServerSetup<C: OpaqueCiphersuite> {
     fake_record: ClientRecord<C>,
     #[zeroize(skip)]
     _marker: core::marker::PhantomData<C>,
+}
+
+// Not derived: a derive would ask for `C: Clone`.
+impl<C: OpaqueCiphersuite> Clone for ServerSetup<C> {
+    fn clone(&self) -> Self {
+        Self {
+            oprf_seed: self.oprf_seed.clone(),
+            server_private_key: self.server_private_key.clone(),
+            server_public_key: self.server_public_key.clone(),
+            fake_record: self.fake_record.clone(),
+            _marker: core::marker::PhantomData,
+        }
+    }
 }
 
 impl<C: OpaqueCiphersuite> ServerSetup<C> {
@@ -165,19 +178,35 @@ mod tests {
     use super::*;
     use crate::test_mocks::MockSuite;
 
+    fn setup() -> ServerSetup<MockSuite> {
+        ServerSetup {
+            oprf_seed: vec![0xAA; 64],
+            server_private_key: vec![0xBB; 32],
+            server_public_key: vec![0xCC; 32],
+            fake_record: ClientRecord::with_zero_envelope(vec![0xDD; 32], vec![0xEE; 64]),
+            _marker: core::marker::PhantomData,
+        }
+    }
+
+    /// A setup can be cloned although its suite, like every one in
+    /// `pakery-crypto`, cannot, and the clone answers as the original does: also
+    /// for a client that does not exist, which takes the same fake record.
+    #[test]
+    fn a_clone_holds_the_same_secrets() {
+        let (setup, clone) = (setup(), setup().clone());
+        assert_eq!(clone.oprf_seed, setup.oprf_seed);
+        assert_eq!(clone.server_private_key, setup.server_private_key);
+        assert_eq!(clone.server_public_key, setup.server_public_key);
+        assert_eq!(clone.fake_record.serialize(), setup.fake_record.serialize());
+    }
+
     /// Calling `.zeroize()` on a live value must clear every secret field
     /// (roadmap item 7: catches a future field added without zeroization).
     /// The public key is not secret, but it is not skipped either — the
     /// derive clears it along with the rest.
     #[test]
     fn zeroize_clears_all_secret_fields() {
-        let mut setup = ServerSetup::<MockSuite> {
-            oprf_seed: vec![0xAA; 64],
-            server_private_key: vec![0xBB; 32],
-            server_public_key: vec![0xCC; 32],
-            fake_record: ClientRecord::with_zero_envelope(vec![0xDD; 32], vec![0xEE; 64]),
-            _marker: core::marker::PhantomData,
-        };
+        let mut setup = setup();
         setup.zeroize();
         assert!(setup.oprf_seed.is_empty());
         assert!(setup.server_private_key.is_empty());
