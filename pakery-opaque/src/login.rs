@@ -8,8 +8,9 @@ use crate::envelope;
 use crate::key_derivation::{
     build_preamble, derive_keys, derive_randomized_password, triple_dh_ikm,
 };
-use crate::messages::{CredentialResponse, RegistrationRecord, KE1, KE2, KE3};
+use crate::messages::{CredentialResponse, KE1, KE2, KE3};
 use crate::oprf::{self, OprfClientState};
+use crate::record::ClientRecord;
 use crate::server_setup::ServerSetup;
 use crate::OpaqueError;
 use pakery_core::crypto::{DhGroup, Hash, Kdf, Mac};
@@ -270,11 +271,21 @@ pub struct ServerLogin<C: OpaqueCiphersuite>(core::marker::PhantomData<C>);
 impl<C: OpaqueCiphersuite> ServerLogin<C> {
     /// Process KE1 and generate KE2.
     ///
-    /// Returns `(KE2, ServerLoginState)`.
+    /// Returns `(KE2, ServerLoginState)`. If the client has no record, call
+    /// [`start_fake`](Self::start_fake).
+    ///
+    /// # Errors
+    ///
+    /// - [`DeserializationError`](OpaqueError::DeserializationError): KE1 holds an
+    ///   invalid group element or key share.
+    /// - [`InvalidInput`](OpaqueError::InvalidInput): the record holds an invalid
+    ///   public key, one that
+    ///   [`ServerRegistration::finish`](crate::ServerRegistration::finish) refuses,
+    ///   or `context` or an identity is longer than 65,535 bytes.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         setup: &ServerSetup<C>,
-        record: &RegistrationRecord,
+        record: &ClientRecord<C>,
         ke1: &KE1,
         credential_id: &[u8],
         context: &[u8],
@@ -316,7 +327,7 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
     #[allow(clippy::too_many_arguments)]
     pub fn start_with_nonce_and_seed(
         setup: &ServerSetup<C>,
-        record: &RegistrationRecord,
+        record: &ClientRecord<C>,
         ke1: &KE1,
         credential_id: &[u8],
         context: &[u8],
@@ -341,13 +352,17 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
         )
     }
 
-    /// Generate a fake KE2 for a credential identifier that has no record.
+    /// Answer a login for a client that has no record.
     ///
     /// Prevents user enumeration: the response to a login for an unknown
     /// client looks the same as one for a registered client, and takes the
     /// same work (RFC 9807 Sections 6.3.2.2 and 10.9). It is
     /// [`start`](Self::start) run on a fake client record that `setup` was
     /// created with. The client will always fail at envelope recovery.
+    ///
+    /// Keep the state and go on as after [`start`](Self::start). Its
+    /// [`finish`](ServerLoginState::finish) refuses every KE3, with the error that
+    /// a wrong KE3 of a registered client gets.
     ///
     /// `server_identity` and `client_identity` should match those used in
     /// [`start`](Self::start) so that the preamble structure is identical.
@@ -358,11 +373,11 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
     /// for each attempt, sending the same KE1 twice would bring two different
     /// evaluated elements, which never happens for a registered client.
     ///
-    /// The rest is up to the caller. A KE3 that arrives after a fake KE2 has
-    /// to be rejected as a wrong one is. And looking the client up should take
-    /// as long when there is no record as when there is one; for that the RFC
-    /// recommends storing a fake record with the real ones. A server that does
-    /// so passes it to [`start`](Self::start) and does not need this function.
+    /// The rest is up to the caller: looking the client up should take as long
+    /// when there is no record as when there is one. For that the RFC recommends
+    /// storing a fake record with the real ones. A server that does so creates one
+    /// with [`ClientRecord::fake`], passes it to [`start`](Self::start), and does
+    /// not need this function.
     #[allow(clippy::too_many_arguments)]
     pub fn start_fake(
         setup: &ServerSetup<C>,
@@ -372,11 +387,11 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
         server_identity: &[u8],
         client_identity: &[u8],
         rng: &mut impl CryptoRng,
-    ) -> Result<KE2, OpaqueError> {
+    ) -> Result<(KE2, ServerLoginState), OpaqueError> {
         crate::ciphersuite::assert_lengths::<C>();
         // One code path for both, so that no later change to `start` can make
         // the two take different time again.
-        let (ke2, _state) = Self::start(
+        Self::start(
             setup,
             setup.fake_record(),
             ke1,
@@ -385,14 +400,13 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
             server_identity,
             client_identity,
             rng,
-        )?;
-        Ok(ke2)
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
     fn start_inner(
         setup: &ServerSetup<C>,
-        record: &RegistrationRecord,
+        record: &ClientRecord<C>,
         ke1: &KE1,
         credential_id: &[u8],
         context: &[u8],
@@ -402,6 +416,8 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
         server_keyshare_seed: &[u8],
         masking_nonce: &[u8],
     ) -> Result<(KE2, ServerLoginState), OpaqueError> {
+        let record = &record.message;
+
         // 1. OPRF evaluate
         let oprf_key = oprf::derive_oprf_key::<C>(setup.oprf_seed(), credential_id)?;
         let evaluated_message = oprf::oprf_server_evaluate::<C>(&oprf_key, &ke1.blinded_message)?;
@@ -452,6 +468,13 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
             &ke1.client_keyshare,
             &server_eph_sk,
             &record.client_public_key,
+        )
+        .map_err(
+            |error| match C::Dh::validate_public_key(&record.client_public_key) {
+                Ok(()) => error,
+                // The record is this server's own, so KE1 is not to blame.
+                Err(_) => OpaqueError::InvalidInput("the record holds an invalid public key"),
+            },
         )?;
 
         // 7. Build preamble (without server_mac — that's what inner_ke2 is)

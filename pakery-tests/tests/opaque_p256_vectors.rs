@@ -12,8 +12,8 @@ use pakery_core::crypto::IdentityKsf;
 use pakery_crypto::{HkdfSha256, HmacSha256, P256Dh, P256Oprf, Sha256Hash};
 use pakery_opaque::messages::CredentialResponse;
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, OpaqueCiphersuite, OpaqueError, RegistrationRequest,
-    ServerLogin, ServerRegistration, ServerSetup, KE1,
+    ClientLogin, ClientRecord, ClientRegistration, OpaqueCiphersuite, OpaqueError,
+    RegistrationRecord, RegistrationRequest, ServerLogin, ServerRegistration, ServerSetup, KE1,
 };
 
 /// OPAQUE ciphersuite: P-256 + SHA-256 + IdentityKSF.
@@ -404,33 +404,24 @@ fn test_ke1() {
     assert_eq!(hex::encode(ke1.serialize()), vector1::KE1_HEX);
 }
 
+/// The server stores the bytes that the client sent, which are those of the RFC. A
+/// record stored by an earlier version is the same bytes, so this is also the test
+/// that such a client can still log in.
 #[test]
 fn test_ke2() {
-    let password = h(vector1::PASSWORD);
-    let blind_reg = h(vector1::BLIND_REGISTRATION);
-    let mut reg_rng = SequentialRng::from_single(&blind_reg);
-
     let setup = ServerSetup::<OpaqueP256Sha256>::new_with_key(
         h(vector1::OPRF_SEED),
         h(vector1::SERVER_PRIVATE_KEY),
         h(vector1::SERVER_PUBLIC_KEY),
     );
 
-    let (req, reg_state) =
-        ClientRegistration::<OpaqueP256Sha256>::start(&password, &mut reg_rng).unwrap();
-
-    let reg_resp =
-        ServerRegistration::<OpaqueP256Sha256>::start(&setup, &req, &h(vector1::CREDENTIAL_ID))
-            .unwrap();
-
-    let (record, _) = reg_state
-        .finish_with_nonce(
-            &reg_resp,
-            &h(vector1::SERVER_IDENTITY),
-            &h(vector1::CLIENT_IDENTITY),
-            &h(vector1::ENVELOPE_NONCE),
-        )
-        .unwrap();
+    let upload = h(vector1::REGISTRATION_UPLOAD);
+    let message = RegistrationRecord::deserialize::<OpaqueP256Sha256>(&upload).unwrap();
+    let stored = ServerRegistration::<OpaqueP256Sha256>::finish(message)
+        .unwrap()
+        .serialize();
+    assert_eq!(*stored, upload);
+    let record = ClientRecord::restore(&stored).unwrap();
 
     let ke1 = KE1::deserialize::<OpaqueP256Sha256>(&h(vector1::KE1_HEX)).unwrap();
 
@@ -478,6 +469,7 @@ fn test_ke3_and_session_key() {
             &h(vector1::ENVELOPE_NONCE),
         )
         .unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     // Client login start
     let blind_login = h(vector1::BLIND_LOGIN);
@@ -636,6 +628,7 @@ fn test_vector2_full_login() {
             &h(vector2::ENVELOPE_NONCE),
         )
         .unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     // Client login start
     let blind_login = h(vector2::BLIND_LOGIN);
@@ -711,6 +704,7 @@ fn test_full_roundtrip_random() {
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user123").unwrap();
 
     let (record, export_key_reg) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) = ClientLogin::<OpaqueP256Sha256>::start(password, &mut rng).unwrap();
 
@@ -750,6 +744,7 @@ fn login_roundtrip_with_explicit_identities() {
     let (record, export_key_reg) = reg_state
         .finish(&reg_response, b"alice", b"bob", &mut rng)
         .unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) = ClientLogin::<OpaqueP256Sha256>::start(password, &mut rng).unwrap();
 
@@ -790,6 +785,7 @@ fn wrong_password_rejected() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user1").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password-B", &mut rng).unwrap();
@@ -819,6 +815,7 @@ fn test_empty_password_roundtrip() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user1").unwrap();
     let (record, export_key_reg) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) = ClientLogin::<OpaqueP256Sha256>::start(password, &mut rng).unwrap();
 
@@ -864,6 +861,7 @@ fn tampered_server_mac_detected() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user1").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -892,6 +890,7 @@ fn tampered_client_mac_detected() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user1").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -922,6 +921,7 @@ fn tampered_ke2_evaluated_message() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -949,6 +949,7 @@ fn tampered_ke2_masked_response() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -976,6 +977,7 @@ fn tampered_ke2_server_keyshare() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -1003,6 +1005,7 @@ fn tampered_ke1_keyshare_detected() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user1").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (mut ke1, _client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -1031,6 +1034,7 @@ fn test_context_mismatch_fails() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueP256Sha256>::start(b"password", &mut rng).unwrap();
@@ -1066,7 +1070,7 @@ fn test_fake_credential_response() {
 
     let (ke1, _client_state) = ClientLogin::<OpaqueP256Sha256>::start(password, &mut rng).unwrap();
 
-    let fake_ke2 = ServerLogin::<OpaqueP256Sha256>::start_fake(
+    let (fake_ke2, _) = ServerLogin::<OpaqueP256Sha256>::start_fake(
         &setup,
         &ke1,
         b"nonexistent_user",
@@ -1095,7 +1099,7 @@ fn test_fake_credential_client_fails() {
 
     let (ke1, client_state) = ClientLogin::<OpaqueP256Sha256>::start(password, &mut rng).unwrap();
 
-    let fake_ke2 = ServerLogin::<OpaqueP256Sha256>::start_fake(
+    let (fake_ke2, _) = ServerLogin::<OpaqueP256Sha256>::start_fake(
         &setup,
         &ke1,
         b"nonexistent_user",
@@ -1123,6 +1127,7 @@ fn test_fake_ke2_size_matches_real() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user123").unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
     // Client login start
     let (ke1, _client_state) = ClientLogin::<OpaqueP256Sha256>::start(password, &mut rng).unwrap();
@@ -1141,7 +1146,7 @@ fn test_fake_ke2_size_matches_real() {
     .unwrap();
 
     // Fake KE2 (non-existent user)
-    let fake_ke2 = ServerLogin::<OpaqueP256Sha256>::start_fake(
+    let (fake_ke2, _) = ServerLogin::<OpaqueP256Sha256>::start_fake(
         &setup,
         &ke1,
         b"nonexistent_user",

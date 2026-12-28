@@ -8,6 +8,7 @@ use crate::envelope;
 use crate::key_derivation::derive_randomized_password;
 use crate::messages::{RegistrationRecord, RegistrationRequest, RegistrationResponse};
 use crate::oprf::{self, OprfClientState};
+use crate::record::ClientRecord;
 use crate::server_setup::ServerSetup;
 use crate::OpaqueError;
 use rand_core::CryptoRng;
@@ -49,8 +50,9 @@ impl<C: OpaqueCiphersuite> ClientRegistration<C> {
 impl<C: OpaqueCiphersuite> ClientRegistrationState<C> {
     /// Finish registration after receiving the server's response.
     ///
-    /// Returns `(RegistrationRecord, export_key)`. Fails if the response holds
-    /// an invalid OPRF element or an invalid server public key.
+    /// Returns `(RegistrationRecord, export_key)`. The record is for the server.
+    /// Fails if the response holds an invalid OPRF element or an invalid server
+    /// public key.
     pub fn finish(
         self,
         response: &RegistrationResponse,
@@ -129,7 +131,7 @@ impl<C: OpaqueCiphersuite> ClientRegistrationState<C> {
     }
 }
 
-/// Server-side registration (stateless).
+/// Server-side registration. The server keeps no state between the two steps.
 pub struct ServerRegistration<C: OpaqueCiphersuite>(core::marker::PhantomData<C>);
 
 impl<C: OpaqueCiphersuite> ServerRegistration<C> {
@@ -156,6 +158,20 @@ impl<C: OpaqueCiphersuite> ServerRegistration<C> {
             evaluated_message,
             server_public_key: setup.public_key().to_vec(),
         })
+    }
+
+    /// Check the record that a client sent, and turn it into the one to store.
+    ///
+    /// The server has to validate the client's public key before it uses it (RFC
+    /// 9807 Sections 5 and 10.7). This does it once, so that no login has to.
+    ///
+    /// # Errors
+    ///
+    /// [`DeserializationError`](OpaqueError::DeserializationError) if the public
+    /// key is not a valid one, or if a field has the wrong length.
+    pub fn finish(record: RegistrationRecord) -> Result<ClientRecord<C>, OpaqueError> {
+        crate::ciphersuite::assert_lengths::<C>();
+        ClientRecord::from_message(record)
     }
 }
 

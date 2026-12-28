@@ -8,7 +8,8 @@
 //!   run a login on a fake client record. C.2.2 is not here: it needs the
 //!   curve25519 group, which pakery-crypto does not implement.
 //! - *how much work* it does: `ServerLogin::start_fake` must cost what
-//!   `ServerLogin::start` costs, or the response time gives the answer away.
+//!   `ClientRecord::restore` and `ServerLogin::start` cost, or the response time
+//!   gives the answer away.
 //!   Timing it would make a flaky test, so the suites here are wrapped to log
 //!   every primitive call and every RNG draw with its input lengths, and the
 //!   two logs must be equal.
@@ -19,8 +20,8 @@ use std::cell::RefCell;
 use pakery_core::crypto::{DhGroup, Hash, Kdf, Ksf, Mac, Oprf};
 use pakery_core::PakeError;
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, Envelope, OpaqueCiphersuite, RegistrationRecord, ServerLogin,
-    ServerRegistration, ServerSetup, KE1,
+    ClientLogin, ClientRecord, ClientRegistration, Envelope, OpaqueCiphersuite, OpaqueError,
+    RegistrationRecord, ServerLogin, ServerRegistration, ServerSetup, KE1, KE3,
 };
 use rand_chacha::ChaCha20Rng;
 use rand_core::{CryptoRng, Infallible, SeedableRng, TryCryptoRng, TryRng};
@@ -91,14 +92,15 @@ fn run_fake_vector<C: OpaqueCiphersuite>(v: &FakeVector) {
         h(v.server_private_key),
         h(v.server_public_key),
     );
-    let record = RegistrationRecord {
+    let record = ServerRegistration::<C>::finish(RegistrationRecord {
         client_public_key: h(v.client_public_key),
         masking_key: h(v.masking_key),
         envelope: Envelope {
             nonce: vec![0; C::NN],
             auth_tag: vec![0; C::NM],
         },
-    };
+    })
+    .unwrap();
     let ke1 = KE1::deserialize::<C>(&h(v.ke1)).unwrap();
     let (ke2, _state) = ServerLogin::<C>::start_with_nonce_and_seed(
         &setup,
@@ -298,12 +300,17 @@ fn assert_same_work<C: OpaqueCiphersuite>(seed: u64) {
     let (request, state) = ClientRegistration::<Logged<C>>::start(b"password", &mut rng).unwrap();
     let response = ServerRegistration::<Logged<C>>::start(&setup, &request, b"alice").unwrap();
     let (record, _) = state.finish(&response, b"", b"", &mut rng).unwrap();
+    let stored = ServerRegistration::<Logged<C>>::finish(record)
+        .unwrap()
+        .serialize();
     let (ke1, _) = ClientLogin::<Logged<C>>::start(b"password", &mut rng).unwrap();
 
     // With the default identities the client's public key, the fake one here,
     // goes into the transcript; with explicit ones it does not.
     for (server_identity, client_identity) in [(&b""[..], &b""[..]), (b"server", b"client")] {
         let (registered, registered_calls) = calls_of(|| {
+            // The record comes from the store, and that is part of the work.
+            let record = ClientRecord::restore(&stored).unwrap();
             ServerLogin::<Logged<C>>::start(
                 &setup,
                 &record,
@@ -346,4 +353,89 @@ fn start_fake_does_the_work_of_start_ristretto255() {
 #[test]
 fn start_fake_does_the_work_of_start_p256() {
     assert_same_work::<pakery_crypto::OpaqueP256>(2);
+}
+
+// ==========================================================================
+// What follows the answer to an unknown client
+// ==========================================================================
+
+/// A login for an unknown client, on the server's own fake record and on one that
+/// is stored among the real ones, ends as one with a wrong password: the client
+/// cannot open the envelope, and the server refuses whatever KE3 it gets.
+fn fake_login_ends_as_a_wrong_password<C: OpaqueCiphersuite>(seed: u64) {
+    let mut rng = ChaCha20Rng::seed_from_u64(seed);
+    let setup = ServerSetup::<C>::new(&mut rng).unwrap();
+    let stored = ClientRecord::<C>::fake(&mut rng).unwrap().serialize();
+    let record = ClientRecord::restore(&stored).unwrap();
+    let (ke1, client) = ClientLogin::<C>::start(b"password", &mut rng).unwrap();
+    let (ke1b, clientb) = ClientLogin::<C>::start(b"password", &mut rng).unwrap();
+
+    let own = ServerLogin::<C>::start_fake(&setup, &ke1, b"carol", b"", b"", b"", &mut rng);
+    let kept = ServerLogin::<C>::start(&setup, &record, &ke1b, b"carol", b"", b"", b"", &mut rng);
+    for (client, answer) in [(client, own), (clientb, kept)] {
+        let (ke2, server) = answer.unwrap();
+        assert!(matches!(
+            client.finish(&ke2, b"", b"", b""),
+            Err(OpaqueError::EnvelopeRecoveryError)
+        ));
+        let ke3 = KE3 {
+            client_mac: ke2.server_mac.clone(),
+        };
+        assert!(matches!(
+            server.finish(&ke3),
+            Err(OpaqueError::ClientAuthenticationError)
+        ));
+    }
+}
+
+/// The record RFC 9807 Section 6.3.2.2 describes: a random public key, a random
+/// masking key and an envelope of zeros.
+fn fake_record_is_the_one_of_the_rfc<C: OpaqueCiphersuite>(seed: u64) {
+    let mut rng = ChaCha20Rng::seed_from_u64(seed);
+    let [a, b] = [(); 2].map(|()| {
+        let bytes = ClientRecord::<C>::fake(&mut rng).unwrap().serialize();
+        RegistrationRecord::deserialize::<C>(&bytes).unwrap()
+    });
+    assert_ne!(a.client_public_key, b.client_public_key);
+    assert_ne!(a.masking_key, b.masking_key);
+    for record in [a, b] {
+        assert_eq!(record.envelope.serialize(), vec![0; C::NN + C::NM]);
+        assert_ne!(record.masking_key, vec![0; C::NH]);
+        ServerRegistration::<C>::finish(record).expect("a valid public key");
+    }
+}
+
+/// One KE1 sent twice under one name brings the same evaluated element, and under
+/// another name another one, as it does for registered clients. That is why
+/// `credential_id` has to come from the name, and why unknown clients must not
+/// share one.
+fn evaluated_element_depends_on_the_name<C: OpaqueCiphersuite>(seed: u64) {
+    let mut rng = ChaCha20Rng::seed_from_u64(seed);
+    let setup = ServerSetup::<C>::new(&mut rng).unwrap();
+    let record = ClientRecord::<C>::fake(&mut rng).unwrap();
+    let (ke1, _) = ClientLogin::<C>::start(b"password", &mut rng).unwrap();
+    let mut ask = |name: &[u8]| {
+        let own = ServerLogin::<C>::start_fake(&setup, &ke1, name, b"", b"", b"", &mut rng);
+        let kept = ServerLogin::<C>::start(&setup, &record, &ke1, name, b"", b"", b"", &mut rng);
+        let [own, kept] = [own, kept].map(|answer| answer.unwrap().0.evaluated_message);
+        assert_eq!(own, kept);
+        own
+    };
+    assert_eq!(ask(b"carol"), ask(b"carol"));
+    assert_ne!(ask(b"carol"), ask(b"dave"));
+}
+
+#[test]
+fn unknown_client_ristretto255() {
+    fake_login_ends_as_a_wrong_password::<pakery_crypto::OpaqueRistretto255>(3);
+    fake_record_is_the_one_of_the_rfc::<pakery_crypto::OpaqueRistretto255>(4);
+    evaluated_element_depends_on_the_name::<pakery_crypto::OpaqueRistretto255>(7);
+}
+
+#[cfg(feature = "p256")]
+#[test]
+fn unknown_client_p256() {
+    fake_login_ends_as_a_wrong_password::<pakery_crypto::OpaqueP256>(5);
+    fake_record_is_the_one_of_the_rfc::<pakery_crypto::OpaqueP256>(6);
+    evaluated_element_depends_on_the_name::<pakery_crypto::OpaqueP256>(8);
 }

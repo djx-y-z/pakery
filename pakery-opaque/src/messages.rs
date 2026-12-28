@@ -103,7 +103,11 @@ impl Envelope {
     }
 }
 
-/// The registration record stored by the server.
+/// The client's second registration message: its record, for the server to keep.
+///
+/// The server passes it to
+/// [`ServerRegistration::finish`](crate::ServerRegistration::finish), which checks
+/// it and returns the [`ClientRecord`](crate::ClientRecord) to store.
 ///
 /// Contains `masking_key` which is a password-derived key.
 /// Zeroized on drop to prevent key material from lingering in memory.

@@ -91,8 +91,8 @@ use pakery_crypto::{
     Ristretto255Oprf, Sha256Hash, Sha512Hash,
 };
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, OpaqueCiphersuite, ServerLogin, ServerRegistration,
-    ServerSetup,
+    ClientLogin, ClientRecord, ClientRegistration, OpaqueCiphersuite, ServerLogin,
+    ServerRegistration, ServerSetup,
 };
 use proptest::prelude::*;
 
@@ -599,6 +599,16 @@ macro_rules! differential_driver {
             )
             .expect("opaque-ke server login start failed");
 
+            // Our server stores the record and brings it back.
+            let our_record = ServerRegistration::<$ours>::finish(our_record)
+                .expect("our server refused our record")
+                .serialize();
+            assert_eq!(
+                our_record.as_slice(),
+                their_record.as_slice(),
+                "stored record bytes differ"
+            );
+            let our_record = ClientRecord::restore(&our_record).expect("our stored record");
             let (our_ke2, our_server_state) = ServerLogin::<$ours>::start_with_nonce_and_seed(
                 &our_setup,
                 &our_record,

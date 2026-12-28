@@ -4,7 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::ciphersuite::OpaqueCiphersuite;
-use crate::messages::{Envelope, RegistrationRecord};
+use crate::record::ClientRecord;
 use pakery_core::crypto::DhGroup;
 #[cfg(feature = "test-utils")]
 use pakery_core::crypto::Hash;
@@ -20,28 +20,9 @@ pub struct ServerSetup<C: OpaqueCiphersuite> {
     // What `ServerLogin::start_fake` answers with. Created once, as RFC 9807
     // Section 6.3.2.2 recommends: creating one per login costs a scalar
     // multiplication that a login for a registered client does not do.
-    fake_record: RegistrationRecord,
+    fake_record: ClientRecord<C>,
     #[zeroize(skip)]
     _marker: core::marker::PhantomData<C>,
-}
-
-/// The record RFC 9807 Section 6.3.2.2 describes for a client that does not
-/// exist: a public key, a masking key and an envelope of zeros.
-fn fake_record<C: OpaqueCiphersuite>(
-    client_public_key: Vec<u8>,
-    masking_key: Vec<u8>,
-) -> RegistrationRecord {
-    // ctgrind: secret, as a real masking key is. With it, a client could unmask
-    // the response and see the zeros.
-    pakery_core::ct::mark_secret(&masking_key);
-    RegistrationRecord {
-        client_public_key,
-        masking_key,
-        envelope: Envelope {
-            nonce: vec![0u8; C::NN],
-            auth_tag: vec![0u8; C::NM],
-        },
-    }
 }
 
 impl<C: OpaqueCiphersuite> ServerSetup<C> {
@@ -120,16 +101,12 @@ impl<C: OpaqueCiphersuite> ServerSetup<C> {
         server_public_key: Vec<u8>,
         rng: &mut impl CryptoRng,
     ) -> Result<Self, crate::OpaqueError> {
-        // The private key is dropped here, so nobody holds it.
-        let (_, fake_client_public_key) = C::Dh::generate_keypair(rng)?;
-        let mut fake_masking_key = vec![0u8; C::NH];
-        rng.fill_bytes(&mut fake_masking_key);
-
+        let fake_record = ClientRecord::fake(rng)?;
         Ok(Self {
             oprf_seed: core::mem::take(&mut *oprf_seed),
             server_private_key: core::mem::take(&mut *server_private_key),
             server_public_key,
-            fake_record: fake_record::<C>(fake_client_public_key, fake_masking_key),
+            fake_record,
             _marker: core::marker::PhantomData,
         })
     }
@@ -149,7 +126,10 @@ impl<C: OpaqueCiphersuite> ServerSetup<C> {
         crate::ciphersuite::assert_lengths::<C>();
         // There is no RNG here, and any valid public key can stand in for the
         // fake client's, so this takes the one at hand.
-        let fake_record = fake_record::<C>(server_public_key.clone(), C::Hash::digest(&oprf_seed));
+        let fake_record = ClientRecord::with_zero_envelope(
+            server_public_key.clone(),
+            C::Hash::digest(&oprf_seed),
+        );
         Self {
             oprf_seed,
             server_private_key,
@@ -175,7 +155,7 @@ impl<C: OpaqueCiphersuite> ServerSetup<C> {
     }
 
     /// The record of a client that does not exist.
-    pub(crate) fn fake_record(&self) -> &RegistrationRecord {
+    pub(crate) fn fake_record(&self) -> &ClientRecord<C> {
         &self.fake_record
     }
 }
@@ -195,13 +175,13 @@ mod tests {
             oprf_seed: vec![0xAA; 64],
             server_private_key: vec![0xBB; 32],
             server_public_key: vec![0xCC; 32],
-            fake_record: fake_record::<MockSuite>(vec![0xDD; 32], vec![0xEE; 64]),
+            fake_record: ClientRecord::with_zero_envelope(vec![0xDD; 32], vec![0xEE; 64]),
             _marker: core::marker::PhantomData,
         };
         setup.zeroize();
         assert!(setup.oprf_seed.is_empty());
         assert!(setup.server_private_key.is_empty());
         assert!(setup.server_public_key.is_empty());
-        assert!(setup.fake_record.masking_key.is_empty());
+        assert!(setup.fake_record.message.masking_key.is_empty());
     }
 }

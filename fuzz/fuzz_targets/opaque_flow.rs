@@ -11,7 +11,9 @@
 //!   the same export key at registration and login.
 //! - A flow whose wire bytes were actually altered never ends in a
 //!   completed mutual login (some step must return `Err`).
-//! - A client talking to `ServerLogin::start_fake` never completes.
+//! - A client talking to `ServerLogin::start_fake` never completes, and the
+//!   server's state refuses a KE3.
+//! - The server stores a record as the bytes that the client sent.
 
 #![no_main]
 
@@ -19,8 +21,9 @@ use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use pakery_crypto::{OpaqueP256, OpaqueRistretto255};
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, OpaqueCiphersuite, RegistrationRecord, RegistrationRequest,
-    RegistrationResponse, ServerLogin, ServerRegistration, ServerSetup, KE1, KE2, KE3,
+    ClientLogin, ClientRecord, ClientRegistration, OpaqueCiphersuite, RegistrationRecord,
+    RegistrationRequest, RegistrationResponse, ServerLogin, ServerRegistration, ServerSetup, KE1,
+    KE2, KE3,
 };
 use rand_chacha::ChaCha8Rng;
 use rand_core::SeedableRng;
@@ -122,7 +125,7 @@ fn run<C: OpaqueCiphersuite>(inp: &FlowInput) {
         // A tampered KE1 can decode fine yet carry e.g. an identity blinded
         // element, which the server rightly rejects — only an honest KE1
         // must always be accepted.
-        let ke2 = step!(
+        let (ke2, server_state) = step!(
             ServerLogin::<C>::start_fake(
                 &setup, &ke1, cred_id, context, server_id, client_id, &mut rng,
             ),
@@ -137,6 +140,13 @@ fn run<C: OpaqueCiphersuite>(inp: &FlowInput) {
                 .finish(&ke2, context, server_id, client_id)
                 .is_err(),
             "client completed a login against start_fake"
+        );
+        let ke3 = KE3 {
+            client_mac: ke2.server_mac.clone(),
+        };
+        assert!(
+            server_state.finish(&ke3).is_err(),
+            "start_fake's state accepted a KE3"
         );
         return;
     }
@@ -166,6 +176,14 @@ fn run<C: OpaqueCiphersuite>(inp: &FlowInput) {
     let (record_bytes, changed) = mangle(record.serialize(), Stage::Record, &inp.tamper);
     dirty |= changed;
     let record = recv!(RegistrationRecord, record_bytes, dirty);
+    let record = step!(
+        ServerRegistration::<C>::finish(record),
+        dirty,
+        "ServerRegistration::finish"
+    );
+    let stored = record.serialize();
+    assert_eq!(*stored, record_bytes, "stored record bytes differ");
+    let record = ClientRecord::<C>::restore(&stored).expect("a stored record");
 
     // Login.
     let (ke1, client_state) =

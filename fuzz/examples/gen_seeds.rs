@@ -79,9 +79,10 @@ fn opaque_messages<C: OpaqueCiphersuite>() -> [Vec<u8>; 8] {
     let (record, _) = state
         .finish(&response, b"server", b"client", &mut rng)
         .unwrap();
+    let stored = ServerRegistration::<C>::finish(record.clone()).unwrap();
     let (ke1, client_state) = ClientLogin::<C>::start(b"password", &mut rng).unwrap();
     let (ke2, _) = ServerLogin::<C>::start(
-        &setup, &record, &ke1, b"cred-id", b"context", b"server", b"client", &mut rng,
+        &setup, &stored, &ke1, b"cred-id", b"context", b"server", b"client", &mut rng,
     )
     .unwrap();
     let (ke3, _, _) = client_state

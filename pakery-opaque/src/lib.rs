@@ -12,6 +12,10 @@
 //!   messages confidential, such as TLS (3.2). A login does not need one.
 //! - **Give each client a `credential_id` of its own** (8), the same at every
 //!   login.
+//! - **Give [`ClientRecord::restore`] only what the server stored.** It does not
+//!   validate the client's public key (5, 10.7).
+//!   [`ServerRegistration::finish`] does that, once, when the client sends its
+//!   record.
 //! - **Treat a registration request for an existing client as a password
 //!   guess.** [`ServerRegistration::start`] evaluates the same OPRF as a login.
 //!   Whoever has one KE2 for that client can test a password offline with each
@@ -21,7 +25,8 @@
 //! - **Count a login that gets no KE3 as failed** (9.2): the client knows from
 //!   KE2 whether its password was right.
 //! - **Answer logins for unknown clients** with [`ServerLogin::start_fake`]
-//!   (10.9). Its documentation has the details.
+//!   (10.9), and go on as with a registered client. Its documentation has the
+//!   details.
 //! - **Store the server's OPRF seed and private key**, apart from the records
 //!   and better protected: with the seed and one KE2, which anyone can request,
 //!   a registered client's password can be guessed offline. Bring the setup
@@ -46,6 +51,7 @@ pub mod key_derivation;
 pub mod login;
 pub mod messages;
 pub mod oprf;
+pub mod record;
 pub mod registration;
 pub mod server_setup;
 #[cfg(all(test, feature = "std"))]
@@ -60,5 +66,6 @@ pub use messages::{
     CredentialResponse, Envelope, RegistrationRecord, RegistrationRequest, RegistrationResponse,
     KE1, KE2, KE3,
 };
+pub use record::ClientRecord;
 pub use registration::{ClientRegistration, ClientRegistrationState, ServerRegistration};
 pub use server_setup::ServerSetup;

@@ -11,8 +11,8 @@ use pakery_core::crypto::IdentityKsf;
 use pakery_crypto::{HkdfSha512, HmacSha512, Ristretto255Dh, Ristretto255Oprf, Sha512Hash};
 use pakery_opaque::OpaqueCiphersuite;
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, OpaqueError, RegistrationRequest, ServerLogin,
-    ServerRegistration, ServerSetup, KE1,
+    ClientLogin, ClientRecord, ClientRegistration, OpaqueError, RegistrationRecord,
+    RegistrationRequest, ServerLogin, ServerRegistration, ServerSetup, KE1,
 };
 
 /// OPAQUE ciphersuite: Ristretto255 + SHA-512 + IdentityKSF.
@@ -407,36 +407,24 @@ fn test_ke1() {
     assert_eq!(hex::encode(ke1.serialize()), vector1::KE1_HEX);
 }
 
+/// The server stores the bytes that the client sent, which are those of the RFC. A
+/// record stored by an earlier version is the same bytes, so this is also the test
+/// that such a client can still log in.
 #[test]
 fn test_ke2() {
-    let password = h(vector1::PASSWORD);
-    let blind_reg = h(vector1::BLIND_REGISTRATION);
-    let mut reg_rng = SequentialRng::from_single(&blind_reg);
-
     let setup = ServerSetup::<OpaqueRistretto255Sha512>::new_with_key(
         h(vector1::OPRF_SEED),
         h(vector1::SERVER_PRIVATE_KEY),
         h(vector1::SERVER_PUBLIC_KEY),
     );
 
-    let (req, reg_state) =
-        ClientRegistration::<OpaqueRistretto255Sha512>::start(&password, &mut reg_rng).unwrap();
-
-    let reg_resp = ServerRegistration::<OpaqueRistretto255Sha512>::start(
-        &setup,
-        &req,
-        &h(vector1::CREDENTIAL_ID),
-    )
-    .unwrap();
-
-    let (record, _) = reg_state
-        .finish_with_nonce(
-            &reg_resp,
-            &h(vector1::SERVER_IDENTITY),
-            &h(vector1::CLIENT_IDENTITY),
-            &h(vector1::ENVELOPE_NONCE),
-        )
-        .unwrap();
+    let upload = h(vector1::REGISTRATION_UPLOAD);
+    let message = RegistrationRecord::deserialize::<OpaqueRistretto255Sha512>(&upload).unwrap();
+    let stored = ServerRegistration::<OpaqueRistretto255Sha512>::finish(message)
+        .unwrap()
+        .serialize();
+    assert_eq!(*stored, upload);
+    let record = ClientRecord::restore(&stored).unwrap();
 
     let ke1 = KE1::deserialize::<OpaqueRistretto255Sha512>(&h(vector1::KE1_HEX)).unwrap();
 
@@ -487,6 +475,7 @@ fn test_ke3_and_session_key() {
             &h(vector1::ENVELOPE_NONCE),
         )
         .unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     // Client login start
     let blind_login = h(vector1::BLIND_LOGIN);
@@ -614,6 +603,7 @@ fn test_vector2_full_login() {
             &h(vector2::ENVELOPE_NONCE),
         )
         .unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     // Client login start
     let blind_login = h(vector2::BLIND_LOGIN);
@@ -691,6 +681,7 @@ fn test_full_roundtrip_random() {
             .unwrap();
 
     let (record, export_key_reg) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(password, &mut rng).unwrap();
@@ -731,6 +722,7 @@ fn test_wrong_password() {
             .unwrap();
 
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password-B", &mut rng).unwrap();
@@ -756,6 +748,7 @@ fn test_tampered_server_mac() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user123")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();
@@ -786,6 +779,7 @@ fn test_tampered_client_mac() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user123")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();
@@ -822,7 +816,7 @@ fn test_fake_credential_response() {
     let (ke1, _client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(password, &mut rng).unwrap();
 
-    let fake_ke2 = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
+    let (fake_ke2, _) = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
         &setup,
         &ke1,
         b"nonexistent_user",
@@ -852,7 +846,7 @@ fn test_fake_credential_client_fails() {
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(password, &mut rng).unwrap();
 
-    let fake_ke2 = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
+    let (fake_ke2, _) = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
         &setup,
         &ke1,
         b"nonexistent_user",
@@ -1007,6 +1001,7 @@ mod argon2_tests {
         .unwrap();
 
         let (record, export_key_reg) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+        let record = ServerRegistration::<OpaqueRistretto255Sha512Argon2>::finish(record).unwrap();
 
         let (ke1, client_state) =
             ClientLogin::<OpaqueRistretto255Sha512Argon2>::start(password, &mut rng).unwrap();
@@ -1051,6 +1046,7 @@ mod argon2_tests {
         .unwrap();
 
         let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+        let record = ServerRegistration::<OpaqueRistretto255Sha512Argon2>::finish(record).unwrap();
 
         let (ke1, client_state) =
             ClientLogin::<OpaqueRistretto255Sha512Argon2>::start(b"password-B", &mut rng).unwrap();
@@ -1083,6 +1079,7 @@ fn test_start_fake_ke2_size_matches_real() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user123")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     // Client login start
     let (ke1, _client_state) =
@@ -1102,7 +1099,7 @@ fn test_start_fake_ke2_size_matches_real() {
     .unwrap();
 
     // Fake KE2 (non-existent user)
-    let fake_ke2 = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
+    let (fake_ke2, _) = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
         &setup,
         &ke1,
         b"nonexistent_user",
@@ -1175,6 +1172,7 @@ fn test_empty_password_roundtrip() {
             .unwrap();
 
     let (record, export_key_reg) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(password, &mut rng).unwrap();
@@ -1253,6 +1251,7 @@ fn test_deterministic_replay() {
     let (record1, _) = reg_state1
         .finish(&reg_response1, b"", b"", &mut finish_rng1)
         .unwrap();
+    let record1 = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record1).unwrap();
 
     let mut login_rng1 = SequentialRng::new(login_client_chunks.clone());
     let (ke1_1, client_state1) =
@@ -1289,6 +1288,7 @@ fn test_deterministic_replay() {
     let (record2, _) = reg_state2
         .finish(&reg_response2, b"", b"", &mut finish_rng2)
         .unwrap();
+    let record2 = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record2).unwrap();
 
     let mut login_rng2 = SequentialRng::new(login_client_chunks.clone());
     let (ke1_2, client_state2) =
@@ -1352,6 +1352,7 @@ fn test_tampered_ke2_evaluated_message() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();
@@ -1381,6 +1382,7 @@ fn test_tampered_ke2_masked_response() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();
@@ -1410,6 +1412,7 @@ fn test_tampered_ke2_server_keyshare() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();
@@ -1439,6 +1442,7 @@ fn test_context_mismatch_fails() {
         ServerRegistration::<OpaqueRistretto255Sha512>::start(&setup, &reg_request, b"user")
             .unwrap();
     let (record, _) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<OpaqueRistretto255Sha512>::finish(record).unwrap();
 
     let (ke1, client_state) =
         ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();

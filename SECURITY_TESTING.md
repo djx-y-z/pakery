@@ -39,8 +39,9 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
   (`tests/opaque_unknown_client.rs`): the RFC's fake vectors, C.2.x in the table
   above, and a check that `ServerLogin::start_fake` makes the same primitive
   calls and RNG draws, with the same input lengths and in the same order, as
-  `ServerLogin::start`. The second is what keeps response times from telling
-  which clients exist, and it does not depend on a clock.
+  `ClientRecord::restore` and `ServerLogin::start` together. The second is what
+  keeps response times from telling which clients exist, and it does not depend
+  on a clock.
 - CI: test, tests without `std` (the unit tests of `pakery-core` and the four
   protocol crates), clippy `-D warnings`, fmt, doc, MSRV (1.88), no_std
   (thumbv7em), wasm, feature-combinations (each also running `pakery-crypto`'s

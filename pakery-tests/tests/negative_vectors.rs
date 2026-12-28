@@ -32,7 +32,7 @@
 //!   (bad verifier share);
 //! - OPAQUE registration and login step functions (bad blinded/evaluated
 //!   elements and bad key shares inside otherwise-valid messages, plus a
-//!   bad client public key inside a stored registration record).
+//!   bad client public key in an upload and in a stored record).
 //!
 //! Identity ("neutral element") encodings are *valid* encodings, so
 //! `from_bytes` may accept them — but every protocol entry point must
@@ -418,7 +418,8 @@ fn assert_refused(error: Option<OpaqueError>, what: &str, e: &Entry) {
 
 fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
     use pakery_opaque::{
-        ClientLogin, ClientRegistration, ServerLogin, ServerRegistration, ServerSetup,
+        ClientLogin, ClientRecord, ClientRegistration, RegistrationRecord, ServerLogin,
+        ServerRegistration, ServerSetup,
     };
 
     let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
@@ -432,9 +433,29 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
     let setup = ServerSetup::<C>::new(&mut rng).unwrap();
     let (request, reg_state) = ClientRegistration::<C>::start(password, &mut rng).unwrap();
     let response = ServerRegistration::<C>::start(&setup, &request, cred_id).unwrap();
-    let (record, _) = reg_state
+    let (upload, _) = reg_state
         .finish(&response, server_id, client_id, &mut rng)
         .unwrap();
+    let record = ServerRegistration::<C>::finish(upload.clone()).unwrap();
+
+    // An upload with a field that is too short or too long.
+    let fields: [fn(&mut RegistrationRecord) -> &mut Vec<u8>; 4] = [
+        |r| &mut r.client_public_key,
+        |r| &mut r.masking_key,
+        |r| &mut r.envelope.nonce,
+        |r| &mut r.envelope.auth_tag,
+    ];
+    for field in fields {
+        let (mut short, mut long) = (upload.clone(), upload.clone());
+        field(&mut short).pop();
+        field(&mut long).push(0);
+        for bad in [short, long] {
+            assert!(matches!(
+                ServerRegistration::<C>::finish(bad),
+                Err(OpaqueError::DeserializationError)
+            ));
+        }
+    }
 
     for e in bad_points(v) {
         let bad = h(&e.hex);
@@ -522,29 +543,42 @@ fn sweep_opaque<C: pakery_opaque::OpaqueCiphersuite>(v: &GroupVectors) {
             e,
         );
 
-        // Stored record with a bad client public key. The record is server
-        // state rather than a wire message, but its public key feeds the
-        // server's 3DH, so a non-canonical encoding must still be rejected
-        // (the opaque_flow fuzzer hit this via the SEC1 compact tag: a
-        // decompactable 0x05-tag copy of the stored key let a tampered
-        // record complete a login with agreeing keys — issue #13).
-        let (ke1, _) = ClientLogin::<C>::start(password, &mut rng).unwrap();
-        let mut bad_record = record.clone();
-        bad_record.client_public_key = bad.clone();
+        // Upload with a bad client public key.
+        let mut bad_upload = upload.clone();
+        bad_upload.client_public_key = bad.clone();
         assert_refused(
-            ServerLogin::<C>::start(
-                &setup,
-                &bad_record,
-                &ke1,
-                cred_id,
-                context,
-                server_id,
-                client_id,
-                &mut rng,
-            )
-            .err(),
-            "server must reject record client public key",
+            ServerRegistration::<C>::finish(bad_upload.clone()).err(),
+            "server registration must reject client public key",
             e,
+        );
+
+        // The same key in a stored record, which `restore` does not check. The
+        // key feeds the server's 3DH, so a non-canonical encoding must still be
+        // rejected (the opaque_flow fuzzer hit this via the SEC1 compact tag: a
+        // decompactable 0x05-tag copy of the stored key let a tampered record
+        // complete a login with agreeing keys — issue #13). The record is the
+        // server's own, so the error is not the one for a bad KE1.
+        if bad.len() != C::NPK {
+            continue;
+        }
+        let bad_record = ClientRecord::restore(&bad_upload.serialize()).unwrap();
+        let (ke1, _) = ClientLogin::<C>::start(password, &mut rng).unwrap();
+        let error = ServerLogin::<C>::start(
+            &setup,
+            &bad_record,
+            &ke1,
+            cred_id,
+            context,
+            server_id,
+            client_id,
+            &mut rng,
+        )
+        .err();
+        assert!(
+            matches!(error, Some(OpaqueError::InvalidInput(_))),
+            "OPAQUE server must reject record client public key {}: {} (got {error:?})",
+            e.name,
+            e.reason
         );
     }
 }

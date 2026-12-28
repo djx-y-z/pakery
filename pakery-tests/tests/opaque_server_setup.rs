@@ -3,7 +3,7 @@
 //! stored registration record depends on.
 
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, OpaqueCiphersuite, OpaqueError, ServerLogin,
+    ClientLogin, ClientRecord, ClientRegistration, OpaqueCiphersuite, OpaqueError, ServerLogin,
     ServerRegistration, ServerSetup,
 };
 use rand_chacha::ChaCha20Rng;
@@ -15,14 +15,18 @@ fn restored_setup_serves_old_records<C: OpaqueCiphersuite>(seed: u64) {
     let (request, state) = ClientRegistration::<C>::start(b"password", &mut rng).unwrap();
     let response = ServerRegistration::<C>::start(&setup, &request, b"alice").unwrap();
     let (record, _) = state.finish(&response, b"", b"", &mut rng).unwrap();
+    let record = ServerRegistration::<C>::finish(record).unwrap();
 
-    // What a server keeps on disk, and then nothing else is left of `setup`.
+    // What a server keeps on disk, and then nothing else is left of `setup` and
+    // `record`.
     let stored = (setup.oprf_seed().to_vec(), setup.private_key().to_vec());
+    let stored_record = record.serialize();
     let public_key = setup.public_key().to_vec();
-    drop(setup);
+    drop((setup, record));
 
     let restored = ServerSetup::<C>::restore(&stored.0, &stored.1, &mut rng).unwrap();
     assert_eq!(restored.public_key(), public_key);
+    let record = ClientRecord::restore(&stored_record).unwrap();
 
     let (ke1, client) = ClientLogin::<C>::start(b"password", &mut rng).unwrap();
     let (ke2, server) = ServerLogin::<C>::start(
@@ -34,7 +38,7 @@ fn restored_setup_serves_old_records<C: OpaqueCiphersuite>(seed: u64) {
 
     // An unknown client still gets an answer it cannot use.
     let (ke1, client) = ClientLogin::<C>::start(b"password", &mut rng).unwrap();
-    let fake =
+    let (fake, _) =
         ServerLogin::<C>::start_fake(&restored, &ke1, b"carol", b"context", b"", b"", &mut rng)
             .unwrap();
     assert!(matches!(

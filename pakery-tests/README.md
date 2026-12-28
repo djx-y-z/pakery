@@ -88,9 +88,9 @@ extracted from its serialized client state and replayed into our
 implementation through the RNG.
 
 **Byte-compared:** all six protocol messages (registration request/response,
-registration record, KE1/KE2/KE3), `export_key` (registration and login) and
-`session_key` (client and server side, both implementations — four-way
-equality).
+registration record, KE1/KE2/KE3), the record as our server stores it,
+`export_key` (registration and login) and `session_key` (client and server
+side, both implementations — four-way equality).
 
 **Not byte-compared:** nothing in the honest flow. The one path left out is
 fake credentials for unknown users (opaque-ke's `password_file: None` vs our

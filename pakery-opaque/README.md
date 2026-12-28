@@ -96,9 +96,15 @@ let reg_response =
     ServerRegistration::<MyOpaqueSuite>::start(&setup, &reg_request, b"user@example.com")
         .unwrap();
 
-let (record, _export_key) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+let (upload, _export_key) = reg_state.finish(&reg_response, b"", b"", &mut rng).unwrap();
+
+// The server checks what the client sent, and stores the bytes of the result
+let record = ServerRegistration::<MyOpaqueSuite>::finish(upload).unwrap();
+let stored = record.serialize();
 
 // === Login ===
+let record = ClientRecord::<MyOpaqueSuite>::restore(&stored).unwrap();
+
 let (ke1, client_state) =
     ClientLogin::<MyOpaqueSuite>::start(b"password", &mut rng).unwrap();
 
@@ -129,9 +135,10 @@ the KE2 that the server sends to anyone who asks is enough.
 ## Logins for unknown clients
 
 A server that answers a login differently when the client has no record tells
-anyone who asks which clients exist. Answer with `ServerLogin::start_fake`: it
-returns a KE2 that looks like a real one and costs the server the same work, and
-the client then fails as it does with a wrong password.
+anyone who asks which clients exist. Answer with `ServerLogin::start_fake`, and go
+on as after `ServerLogin::start`: it returns a KE2 that looks like a real one and
+costs the server the same work, and a login state that refuses every KE3. The
+client fails as it does with a wrong password.
 
 That function's documentation, and
 [What is left to the application](https://docs.rs/pakery-opaque/latest/pakery_opaque/#what-is-left-to-the-application),

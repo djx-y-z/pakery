@@ -359,6 +359,6 @@ mod tests {
                  without the assert: drop the row"
             );
         }
-        assert_eq!(checked, 31, "expected 31 entry points, found {checked}");
+        assert_eq!(checked, 34, "expected 34 entry points, found {checked}");
     }
 }

@@ -30,7 +30,7 @@ use pakery_core::ct;
 use pakery_cpace::{CpaceInitiator, CpaceMode, CpaceResponder};
 use pakery_crypto::Sha512Hash;
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, ServerLogin, ServerRegistration, ServerSetup,
+    ClientLogin, ClientRecord, ClientRegistration, ServerLogin, ServerRegistration, ServerSetup,
 };
 use pakery_spake2::{PartyA, PartyB};
 use pakery_spake2plus::{compute_verifier, Prover, Verifier};
@@ -324,7 +324,10 @@ fn opaque_flow<C: pakery_opaque::OpaqueCiphersuite>(seed: u64) {
         .finish(&response, b"server", b"client", &mut rng)
         .unwrap();
 
-    // The server restarts: the setup comes back from the secrets it stored.
+    // The server checks the record and restarts: the record and the setup come
+    // back from what it stored.
+    let record = ServerRegistration::<C>::finish(record).unwrap();
+    let record = ClientRecord::restore(&record.serialize()).unwrap();
     let setup =
         ServerSetup::<C>::restore(setup.oprf_seed(), setup.private_key(), &mut rng).unwrap();
 
@@ -369,9 +372,9 @@ fn opaque_flow<C: pakery_opaque::OpaqueCiphersuite>(seed: u64) {
         .is_err());
 
     // Fake credentials path (user enumeration defense): the client must
-    // fail at envelope recovery.
+    // fail at envelope recovery, and the server must refuse any KE3.
     let (ke1_f, client_state_f) = ClientLogin::<C>::start(&password, &mut rng).unwrap();
-    let ke2_f = ServerLogin::<C>::start_fake(
+    let (ke2_f, server_state_f) = ServerLogin::<C>::start_fake(
         &setup,
         &ke1_f,
         b"unknown-credential",
@@ -384,6 +387,7 @@ fn opaque_flow<C: pakery_opaque::OpaqueCiphersuite>(seed: u64) {
     assert!(client_state_f
         .finish(&ke2_f, b"ct-context", b"server", b"client")
         .is_err());
+    assert!(server_state_f.finish(&ke3).is_err());
 }
 
 #[test]

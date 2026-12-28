@@ -2,8 +2,9 @@
 //!
 //! Only the associated types matter: the mock OPRF client state is a plain
 //! `[u8; 32]` wrapper so tests can construct protocol states directly and
-//! inspect the bytes after `.zeroize()`. The two operations that a test calls,
-//! `Kdf::expand` and `Oprf::derive_key`, return their own call as text.
+//! inspect the bytes after `.zeroize()`. Of the operations that a test calls,
+//! `Kdf::expand` and `Oprf::derive_key` return their own call as text, and
+//! `DhGroup::validate_public_key` accepts everything.
 
 use crate::ciphersuite::OpaqueCiphersuite;
 use alloc::string::ToString;
@@ -65,7 +66,7 @@ impl DhGroup for MockDh {
     const PK_LEN: usize = 32;
 
     fn validate_public_key(_pk: &[u8]) -> Result<(), PakeError> {
-        unimplemented!()
+        Ok(())
     }
     fn diffie_hellman(_sk: &[u8], _pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
         unimplemented!()

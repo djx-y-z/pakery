@@ -23,9 +23,9 @@
 //!    length extension of every valid message.
 
 use pakery_opaque::{
-    ClientLogin, ClientRegistration, CredentialResponse, Envelope, OpaqueCiphersuite, OpaqueError,
-    RegistrationRecord, RegistrationRequest, RegistrationResponse, ServerLogin, ServerRegistration,
-    ServerSetup, KE1, KE2, KE3,
+    ClientLogin, ClientRecord, ClientRegistration, CredentialResponse, Envelope, OpaqueCiphersuite,
+    OpaqueError, RegistrationRecord, RegistrationRequest, RegistrationResponse, ServerLogin,
+    ServerRegistration, ServerSetup, KE1, KE2, KE3,
 };
 use proptest::prelude::*;
 use rand_chacha::ChaCha20Rng;
@@ -61,13 +61,14 @@ fn inputs() -> impl Strategy<Value = Inputs> {
 fn register<C: OpaqueCiphersuite>(
     inp: &Inputs,
     rng: &mut ChaCha20Rng,
-) -> (ServerSetup<C>, RegistrationRecord, Vec<u8>) {
+) -> (ServerSetup<C>, ClientRecord<C>, Vec<u8>) {
     let setup = ServerSetup::<C>::new(rng).unwrap();
     let (request, state) = ClientRegistration::<C>::start(&inp.password, rng).unwrap();
     let response = ServerRegistration::<C>::start(&setup, &request, &inp.cred_id).unwrap();
     let (record, export_key) = state
         .finish(&response, &inp.server_id, &inp.client_id, rng)
         .unwrap();
+    let record = ServerRegistration::<C>::finish(record).unwrap();
     (setup, record, export_key.to_vec())
 }
 
@@ -149,13 +150,14 @@ fn auth_input_mismatch<C: OpaqueCiphersuite>(inp: &Inputs, field: usize, seed: u
         .is_err());
 }
 
-/// Property 2c: a `start_fake` KE2 always fails envelope recovery.
+/// Property 2c: a `start_fake` KE2 always fails envelope recovery, and the
+/// server's state refuses a KE3 as it refuses a wrong one.
 fn fake_login<C: OpaqueCiphersuite>(inp: &Inputs, seed: u64) {
     let mut rng = ChaCha20Rng::seed_from_u64(seed);
     let setup = ServerSetup::<C>::new(&mut rng).unwrap();
 
     let (ke1, client_state) = ClientLogin::<C>::start(&inp.password, &mut rng).unwrap();
-    let ke2 = ServerLogin::<C>::start_fake(
+    let (ke2, server_state) = ServerLogin::<C>::start_fake(
         &setup,
         &ke1,
         &inp.cred_id,
@@ -169,6 +171,12 @@ fn fake_login<C: OpaqueCiphersuite>(inp: &Inputs, seed: u64) {
         .finish(&ke2, &inp.context, &inp.server_id, &inp.client_id)
         .unwrap_err();
     assert!(matches!(err, OpaqueError::EnvelopeRecoveryError));
+
+    let ke3 = KE3 {
+        client_mac: ke2.server_mac.clone(),
+    };
+    let err = server_state.finish(&ke3).unwrap_err();
+    assert!(matches!(err, OpaqueError::ClientAuthenticationError));
 }
 
 fn flip_byte(msg: &[u8], idx: prop::sample::Index, flip: u8) -> Vec<u8> {
@@ -238,6 +246,10 @@ fn tamper_registration<C: OpaqueCiphersuite>(
             };
             bad_record
         }
+    };
+
+    let Ok(record) = ServerRegistration::<C>::finish(record) else {
+        return;
     };
 
     // Registration did not detect the tampering; an honest login against the
@@ -328,7 +340,8 @@ fn tamper_login<C: OpaqueCiphersuite>(
     assert!(server_state.finish(&bad_ke3).is_err());
 }
 
-/// Property 4: all 8 message types roundtrip byte-identically.
+/// Property 4: all 8 message types roundtrip byte-identically, and the server
+/// stores its record as the bytes that the client sent.
 fn roundtrip<C: OpaqueCiphersuite>(inp: &Inputs, seed: u64) {
     let mut rng = ChaCha20Rng::seed_from_u64(seed);
     let setup = ServerSetup::<C>::new(&mut rng).unwrap();
@@ -337,10 +350,11 @@ fn roundtrip<C: OpaqueCiphersuite>(inp: &Inputs, seed: u64) {
     let (record, _) = state
         .finish(&response, &inp.server_id, &inp.client_id, &mut rng)
         .unwrap();
+    let stored = ServerRegistration::<C>::finish(record.clone()).unwrap();
     let (ke1, client_state) = ClientLogin::<C>::start(&inp.password, &mut rng).unwrap();
     let (ke2, _) = ServerLogin::<C>::start(
         &setup,
-        &record,
+        &stored,
         &ke1,
         &inp.cred_id,
         &inp.context,
@@ -382,10 +396,16 @@ fn roundtrip<C: OpaqueCiphersuite>(inp: &Inputs, seed: u64) {
     check_roundtrip!(KE1, ke1);
     check_roundtrip!(KE2, ke2);
     check_roundtrip!(KE3, ke3);
+
+    let sent = record.serialize();
+    assert_eq!(*stored.serialize(), sent);
+    let restored = ClientRecord::<C>::restore(&sent).unwrap();
+    assert_eq!(*restored.serialize(), sent);
+    assert_eq!(restored.client_public_key(), record.client_public_key);
 }
 
 /// Property 5: every strict prefix and extension of every message is
-/// rejected by `deserialize`.
+/// rejected by `deserialize`, and one of a stored record by `restore`.
 fn wrong_length<C: OpaqueCiphersuite>() {
     let inp = Inputs {
         password: b"truncation-password".to_vec(),
@@ -401,10 +421,11 @@ fn wrong_length<C: OpaqueCiphersuite>() {
     let (record, _) = state
         .finish(&response, &inp.server_id, &inp.client_id, &mut rng)
         .unwrap();
+    let stored = ServerRegistration::<C>::finish(record.clone()).unwrap();
     let (ke1, client_state) = ClientLogin::<C>::start(&inp.password, &mut rng).unwrap();
     let (ke2, _) = ServerLogin::<C>::start(
         &setup,
-        &record,
+        &stored,
         &ke1,
         &inp.cred_id,
         &inp.context,
@@ -458,6 +479,19 @@ fn wrong_length<C: OpaqueCiphersuite>() {
     check_wrong_length!(KE1, ke1);
     check_wrong_length!(KE2, ke2);
     check_wrong_length!(KE3, ke3);
+
+    let right = record.serialize();
+    for len in (0..right.len() + 9).filter(|&len| len != right.len()) {
+        let mut wrong = right.clone();
+        wrong.resize(len, 0);
+        assert!(
+            matches!(
+                ClientRecord::<C>::restore(&wrong),
+                Err(OpaqueError::DeserializationError)
+            ),
+            "restore accepted length {len}"
+        );
+    }
 }
 
 macro_rules! opaque_props {
