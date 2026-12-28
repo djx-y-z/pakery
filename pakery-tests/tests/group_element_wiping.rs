@@ -124,7 +124,6 @@ impl<C: CpaceCiphersuite> CpaceCiphersuite for OnTracked<C> {
     type Group = Tracked<C::Group>;
     type Hash = C::Hash;
     const DSI: &'static [u8] = C::DSI;
-    const HASH_BLOCK_SIZE: usize = C::HASH_BLOCK_SIZE;
     const FIELD_SIZE_BYTES: usize = C::FIELD_SIZE_BYTES;
 }
 

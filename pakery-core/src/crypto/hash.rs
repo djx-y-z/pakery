@@ -7,6 +7,11 @@ pub trait Hash: Sized + Clone {
     /// Output size in bytes (e.g. 32 for SHA-256, 64 for SHA-512).
     const OUTPUT_SIZE: usize;
 
+    /// Input block size in bytes (e.g. 64 for SHA-256, 128 for SHA-512). For a
+    /// sponge it is the rate, 136 for SHAKE-256. CPace pads the password to it;
+    /// the other protocols do not use it.
+    const BLOCK_SIZE: usize;
+
     /// Create a new hasher.
     fn new() -> Self;
 

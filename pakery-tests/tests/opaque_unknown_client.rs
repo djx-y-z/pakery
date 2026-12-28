@@ -158,6 +158,7 @@ struct LoggedHash<H>(H);
 
 impl<H: Hash> Hash for LoggedHash<H> {
     const OUTPUT_SIZE: usize = H::OUTPUT_SIZE;
+    const BLOCK_SIZE: usize = H::BLOCK_SIZE;
 
     fn new() -> Self {
         log("Hash::new", &[]);

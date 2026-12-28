@@ -18,8 +18,6 @@ pub trait CpaceCiphersuite: Sized + 'static {
 
     /// Domain Separation Identifier, e.g. `b"CPaceRistretto255"`.
     const DSI: &'static [u8];
-    /// Hash input block size in bytes (128 for SHA-512).
-    const HASH_BLOCK_SIZE: usize;
     /// Field element size in bytes (32 for Ristretto255).
     const FIELD_SIZE_BYTES: usize;
 }

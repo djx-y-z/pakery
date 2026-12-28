@@ -20,6 +20,7 @@ struct CutHash<const LEN: usize>(Sha512Hash);
 
 impl<const LEN: usize> Hash for CutHash<LEN> {
     const OUTPUT_SIZE: usize = LEN;
+    const BLOCK_SIZE: usize = Sha512Hash::BLOCK_SIZE;
     fn new() -> Self {
         Self(Sha512Hash::new())
     }

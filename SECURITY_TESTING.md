@@ -26,7 +26,7 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
 
   | | ristretto255 | P-256 |
   |---|---|---|
-  | CPace | draft-21 App. B.3 | none -- suite deviates from the draft |
+  | CPace | draft-21 App. B.3, one string of B.4.1 | none -- suite deviates from the draft |
   | SPAKE2 | none -- not an RFC 9382 suite | RFC 9382 App. B |
   | SPAKE2+ | none -- not an RFC 9383 suite | RFC 9383 App. C |
   | OPAQUE | RFC 9807 App. C.1.1/C.1.2, C.2.1 | RFC 9807 App. C.1.5/C.1.6, C.2.3 |

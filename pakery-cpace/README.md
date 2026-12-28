@@ -42,7 +42,6 @@ impl CpaceCiphersuite for MyCpaceSuite {
     type Group = Ristretto255Group;
     type Hash = Sha512Hash;
     const DSI: &'static [u8] = b"CPaceRistretto255";
-    const HASH_BLOCK_SIZE: usize = 128;
     const FIELD_SIZE_BYTES: usize = 32;
 }
 

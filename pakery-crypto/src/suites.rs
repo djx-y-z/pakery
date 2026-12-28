@@ -17,7 +17,6 @@ impl pakery_cpace::CpaceCiphersuite for CpaceRistretto255 {
     type Hash = crate::Sha512Hash;
 
     const DSI: &'static [u8] = b"CPaceRistretto255";
-    const HASH_BLOCK_SIZE: usize = 128;
     const FIELD_SIZE_BYTES: usize = 32;
 }
 
@@ -50,7 +49,6 @@ impl pakery_cpace::CpaceCiphersuite for CpaceP256 {
     type Hash = crate::Sha512Hash;
 
     const DSI: &'static [u8] = b"CPaceP256";
-    const HASH_BLOCK_SIZE: usize = 128;
     const FIELD_SIZE_BYTES: usize = 32;
 }
 

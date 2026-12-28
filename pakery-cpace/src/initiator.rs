@@ -205,6 +205,7 @@ mod tests {
 
     impl pakery_core::crypto::Hash for MockHash {
         const OUTPUT_SIZE: usize = 64;
+        const BLOCK_SIZE: usize = 128;
 
         fn new() -> Self {
             unimplemented!()
@@ -223,7 +224,6 @@ mod tests {
         type Group = MockPoint;
         type Hash = MockHash;
         const DSI: &'static [u8] = b"CPaceMock";
-        const HASH_BLOCK_SIZE: usize = 128;
         const FIELD_SIZE_BYTES: usize = 32;
     }
 

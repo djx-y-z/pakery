@@ -8,6 +8,8 @@
 //! Re-check these constants on every draft bump: between -18 and -21 the
 //! example CI input changed (from `o_cat`-ordered to plain
 //! `lv(A_initiator) || lv(B_responder)`), which changed every derived value.
+//! One generator string is from appendix B.4.1, because its hash has another
+//! block size.
 
 use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_core::encoding::{leb128_encode, lv_cat, o_cat, prepend_len};
@@ -763,10 +765,11 @@ fn test_own_share_is_refused() {
 /// SHA-512 that says it returns 128 bytes and returns `LEN`: its own 64, cut or
 /// filled up.
 #[derive(Clone)]
-struct ResizedHash<const LEN: usize>(Sha512Hash);
+struct ResizedHash<const LEN: usize, const BLOCK: usize = 128>(Sha512Hash);
 
-impl<const LEN: usize> Hash for ResizedHash<LEN> {
+impl<const LEN: usize, const BLOCK: usize> Hash for ResizedHash<LEN, BLOCK> {
     const OUTPUT_SIZE: usize = 128;
+    const BLOCK_SIZE: usize = BLOCK;
     fn new() -> Self {
         Self(Sha512Hash::new())
     }
@@ -786,7 +789,6 @@ impl<const LEN: usize> pakery_cpace::CpaceCiphersuite for ResizedHashSuite<LEN> 
     type Group = Ristretto255Group;
     type Hash = ResizedHash<LEN>;
     const DSI: &'static [u8] = <CpaceRistretto255Sha512 as pakery_cpace::CpaceCiphersuite>::DSI;
-    const HASH_BLOCK_SIZE: usize = 128;
     const FIELD_SIZE_BYTES: usize = 32;
 }
 
@@ -804,4 +806,32 @@ fn test_longer_hash_is_cut_to_the_length_of_the_draft() {
 #[test]
 fn test_hash_shorter_than_it_says_is_refused() {
     assert!(calculate_generator::<ResizedHashSuite<63>>(b"password", b"ci", b"sid").is_err());
+}
+
+/// Only the DSI and the block size of the draft's suite for decaf448 and
+/// SHAKE-256. The generator string depends on nothing else.
+struct Decaf448Strings;
+
+impl pakery_cpace::CpaceCiphersuite for Decaf448Strings {
+    type Group = Ristretto255Group;
+    type Hash = ResizedHash<64, 136>;
+    const DSI: &'static [u8] = b"CPaceDecaf448";
+    const FIELD_SIZE_BYTES: usize = 56;
+}
+
+/// The password is padded to the block size of the suite's hash. This is the
+/// draft's vector for a hash whose block is not SHA-512's (B.4.1).
+#[test]
+fn test_generator_string_is_padded_to_the_block_of_the_hash() {
+    let sid = h("5223e0cdc45d6575668d64c552004124");
+    let expected = h("\
+        0d435061636544656361663434380850617373776f72647000000000\
+        00000000000000000000000000000000000000000000000000000000\
+        00000000000000000000000000000000000000000000000000000000\
+        00000000000000000000000000000000000000000000000000000000\
+        000000000000000000000000000000000000000000000000180b415f\
+        696e69746961746f720b425f726573706f6e646572105223e0cdc45d\
+        6575668d64c552004124");
+    let gen_str = generator_string::<Decaf448Strings>(&h(PRS_HEX), &h(CI_HEX), &sid);
+    assert_eq!(*gen_str, expected);
 }

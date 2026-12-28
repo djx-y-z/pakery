@@ -28,7 +28,7 @@ pub fn generator_string<C: CpaceCiphersuite>(
     ci: &[u8],
     sid: &[u8],
 ) -> Zeroizing<Vec<u8>> {
-    let s_in_bytes = C::HASH_BLOCK_SIZE;
+    let s_in_bytes = C::Hash::BLOCK_SIZE;
     let prepend_len_dsi_len = prepend_len(C::DSI).len();
     let prepend_len_prs_len = Zeroizing::new(prepend_len(password)).len();
 

@@ -60,6 +60,7 @@ pub(crate) struct MockHash;
 
 impl Hash for MockHash {
     const OUTPUT_SIZE: usize = 64;
+    const BLOCK_SIZE: usize = 128;
 
     fn new() -> Self {
         unimplemented!()
