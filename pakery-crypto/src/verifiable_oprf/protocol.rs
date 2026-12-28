@@ -161,9 +161,20 @@ impl<G: VoprfGroup> Clone for Elem<G> {
 impl<G: VoprfGroup> Copy for Elem<G> {}
 
 /// One `(C[i], D[i])` pair of a DLEQ statement `k * C[i] == D[i]`.
+///
+/// Both encodings are public. The coordinates of a point that this side has
+/// computed are not: they show how it was computed from the key or the blind.
+/// So a list of pairs is wiped when it is done with.
 struct DleqPair<G: VoprfGroup> {
     c: Elem<G>,
     d: Elem<G>,
+}
+
+impl<G: VoprfGroup> Zeroize for DleqPair<G> {
+    fn zeroize(&mut self) {
+        self.c.point.zeroize();
+        self.d.point.zeroize();
+    }
 }
 
 /// `I2OSP(len, 2)` for a length this module bounds by construction — element,
@@ -197,6 +208,24 @@ fn encode_nonidentity<G: VoprfGroup>(
         return Err(on_identity);
     }
     Ok(G::encode_element_unchecked(p))
+}
+
+/// `k * G` in its encoding, for a nonzero `k`; the point itself is wiped.
+fn encode_mul_base<G: VoprfGroup>(k: &G::Scalar) -> G::Element {
+    let point = Zeroizing::new(G::mul_base(k));
+    G::encode_element_unchecked(&point)
+}
+
+/// `k * p`, an element the server evaluates and sends.
+fn evaluate_elem<G: VoprfGroup>(p: &Elem<G>, k: &G::Scalar) -> Result<Elem<G>, VoprfError> {
+    let point = Zeroizing::new(G::mul(&p.point, k));
+    let bytes = encode_nonidentity::<G>(&point, VoprfError::InvalidInput)?;
+    // ctgrind: an evaluated element is a wire message.
+    ct::declassify(bytes.as_ref());
+    Ok(Elem {
+        point: *point,
+        bytes,
+    })
 }
 
 fn decode_elem<G: VoprfGroup>(bytes: &[u8]) -> Result<Elem<G>, VoprfError> {
@@ -252,19 +281,20 @@ fn composite_weight<G: VoprfGroup>(
     )
 }
 
-/// `ComputeComposites` (§2.2.2): the verifier's `(M, Z)`.
+/// `ComputeComposites` (§2.2.2): the verifier's `(M, Z)`. Wiped like the pairs
+/// they are computed from.
 fn compute_composites<G: VoprfGroup>(
     dsts: &ModeDsts,
     bm: &G::Element,
     pairs: &[DleqPair<G>],
-) -> (G::Point, G::Point) {
+) -> (Zeroizing<G::Point>, Zeroizing<G::Point>) {
     let seed = composite_seed::<G>(dsts, bm);
-    let mut m = G::identity();
-    let mut z = G::identity();
+    let mut m = Zeroizing::new(G::identity());
+    let mut z = Zeroizing::new(G::identity());
     for (i, pair) in pairs.iter().enumerate() {
         let di = composite_weight::<G>(dsts, &seed, i, pair);
-        m = G::add(&G::mul(&pair.c.point, &di), &m);
-        z = G::add(&G::mul(&pair.d.point, &di), &z);
+        *m = G::add(&G::mul(&pair.c.point, &di), &m);
+        *z = G::add(&G::mul(&pair.d.point, &di), &z);
     }
     (m, z)
 }
@@ -275,14 +305,14 @@ fn compute_composites_fast<G: VoprfGroup>(
     k: &G::Scalar,
     bm: &G::Element,
     pairs: &[DleqPair<G>],
-) -> (G::Point, G::Point) {
+) -> (Zeroizing<G::Point>, Zeroizing<G::Point>) {
     let seed = composite_seed::<G>(dsts, bm);
-    let mut m = G::identity();
+    let mut m = Zeroizing::new(G::identity());
     for (i, pair) in pairs.iter().enumerate() {
         let di = composite_weight::<G>(dsts, &seed, i, pair);
-        m = G::add(&G::mul(&pair.c.point, &di), &m);
+        *m = G::add(&G::mul(&pair.c.point, &di), &m);
     }
-    let z = G::mul(&m, k);
+    let z = Zeroizing::new(G::mul(&m, k));
     (m, z)
 }
 
@@ -382,13 +412,13 @@ pub(crate) fn hedged_nonce<G: VoprfGroup>(
     }
 }
 
-/// `GenerateProof(k, G, B, C, D)` (§2.2.1), with the nonce supplied by
-/// `nonce(dsts, k, Bm, M, Z)` — [`hedged_nonce`] on every public path, a fixed
-/// value in the RFC vector tests.
+/// `GenerateProof(k, G, B, C, D)` (§2.2.1), with `B` in its encoding `Bm` and
+/// the nonce supplied by `nonce(dsts, k, Bm, M, Z)` — [`hedged_nonce`] on every
+/// public path, a fixed value in the RFC vector tests.
 fn generate_proof<G, N>(
     dsts: &ModeDsts,
     k: &G::Scalar,
-    b: &Elem<G>,
+    bm: &G::Element,
     pairs: &[DleqPair<G>],
     nonce: N,
 ) -> Result<[u8; 64], VoprfError>
@@ -396,15 +426,15 @@ where
     G: VoprfGroup,
     N: FnOnce(&ModeDsts, &G::Scalar, &G::Element, &G::Element, &G::Element) -> G::Scalar,
 {
-    let (m, z) = compute_composites_fast::<G>(dsts, k, &b.bytes, pairs);
+    let (m, z) = compute_composites_fast::<G>(dsts, k, bm, pairs);
     // Unreachable for elements that passed deserialization: M is a sum of
     // nonzero multiples of non-identity elements with hash-derived weights.
     let a0 = encode_nonidentity::<G>(&m, VoprfError::InvalidInput)?;
     let a1 = encode_nonidentity::<G>(&z, VoprfError::InvalidInput)?;
-    let r = Zeroizing::new(nonce(dsts, k, &b.bytes, &a0, &a1));
-    let t2 = G::mul_base(&r);
-    let t3 = G::mul(&m, &r);
-    let c = challenge::<G>(dsts, &b.bytes, &a0, &a1, &t2, &t3, VoprfError::InvalidInput)?;
+    let r = Zeroizing::new(nonce(dsts, k, bm, &a0, &a1));
+    let t2 = Zeroizing::new(G::mul_base(&r));
+    let t3 = Zeroizing::new(G::mul(&m, &r));
+    let c = challenge::<G>(dsts, bm, &a0, &a1, &t2, &t3, VoprfError::InvalidInput)?;
     let ck = Zeroizing::new(G::scalar_mul(&c, k));
     let s = G::scalar_sub(&r, &ck);
     let mut proof = [0u8; 64];
@@ -433,7 +463,8 @@ fn parse_proof<G: VoprfGroup>(proof: &[u8]) -> Result<(G::Scalar, G::Scalar), Vo
     Ok((c, s))
 }
 
-/// `VerifyProof(G, B, C, D, proof)` (§2.2.2). Everything it touches is public.
+/// `VerifyProof(G, B, C, D, proof)` (§2.2.2). Every element and scalar it
+/// touches is public.
 fn verify_proof<G: VoprfGroup>(
     dsts: &ModeDsts,
     b: &Elem<G>,
@@ -445,7 +476,7 @@ fn verify_proof<G: VoprfGroup>(
     let a0 = encode_nonidentity::<G>(&m, VoprfError::Verify)?;
     let a1 = encode_nonidentity::<G>(&z, VoprfError::Verify)?;
     let t2 = G::add(&G::mul_base(s), &G::mul(&b.point, c));
-    let t3 = G::add(&G::mul(&m, s), &G::mul(&z, c));
+    let t3 = Zeroizing::new(G::add(&G::mul(&m, s), &G::mul(&z, c)));
     let expected = challenge::<G>(dsts, &b.bytes, &a0, &a1, &t2, &t3, VoprfError::Verify)?;
     if !ct::declassify_choice(expected.ct_eq(c)) {
         return Err(VoprfError::Verify);
@@ -484,10 +515,10 @@ fn finalize_hash<G: VoprfGroup>(
 // Server (RFC 9497 SetupVOPRFServer / SetupPOPRFServer)
 // ---------------------------------------------------------------------------
 
-/// The server context: `skS` and the cached `pkS`.
+/// The server context: `skS` and the cached encoding of `pkS`.
 pub(crate) struct ServerCore<G: VoprfGroup> {
     sk: G::Scalar,
-    pk: Elem<G>,
+    pk: G::Element,
 }
 
 impl<G: VoprfGroup> Zeroize for ServerCore<G> {
@@ -507,14 +538,10 @@ impl<G: VoprfGroup> ServerCore<G> {
     /// is not the identity. The key comes in by reference, so the caller's copy
     /// stays the caller's to wipe.
     fn from_nonzero(sk: &G::Scalar) -> Self {
-        let point = G::mul_base(sk);
-        let bytes = G::encode_element_unchecked(&point);
+        let pk = encode_mul_base::<G>(sk);
         // ctgrind: the public key is public.
-        ct::declassify(bytes.as_ref());
-        Self {
-            sk: *sk,
-            pk: Elem { point, bytes },
-        }
+        ct::declassify(pk.as_ref());
+        Self { sk: *sk, pk }
     }
 
     /// `GenerateKeyPair` (§3.2).
@@ -561,7 +588,7 @@ impl<G: VoprfGroup> ServerCore<G> {
 
     /// `SerializeElement(pkS)`.
     pub(crate) fn public_key(&self) -> G::Element {
-        self.pk.bytes
+        self.pk
     }
 
     /// A zeroized server holds `skS = 0`; refuse to act as that key rather
@@ -614,16 +641,10 @@ impl<G: VoprfGroup> ServerCore<G> {
         match mode {
             Mode::Voprf => {
                 // GenerateProof(skS, G, pkS, C = blinded, D = evaluated).
-                let mut pairs = Vec::with_capacity(blinded.len());
+                let mut pairs = Zeroizing::new(Vec::with_capacity(blinded.len()));
                 for c in blinded {
-                    let point = G::mul(&c.point, &self.sk);
-                    let bytes = encode_nonidentity::<G>(&point, VoprfError::InvalidInput)?;
-                    // ctgrind: an evaluated element is a wire message.
-                    ct::declassify(bytes.as_ref());
-                    pairs.push(DleqPair {
-                        c,
-                        d: Elem { point, bytes },
-                    });
+                    let d = evaluate_elem(&c, &self.sk)?;
+                    pairs.push(DleqPair { c, d });
                 }
                 let proof = generate_proof::<G, N>(&dsts, &self.sk, &self.pk, &pairs, nonce)?;
                 Ok((pairs.iter().map(|p| p.d.bytes).collect(), proof))
@@ -631,24 +652,14 @@ impl<G: VoprfGroup> ServerCore<G> {
             Mode::Poprf(info) => {
                 let t = self.tweaked_secret(&dsts, info)?;
                 let t_inv = Zeroizing::new(G::scalar_invert(&t));
-                let tweaked = G::mul_base(&t);
-                let tweaked = Elem {
-                    point: tweaked,
-                    bytes: G::encode_element_unchecked(&tweaked),
-                };
+                let tweaked = encode_mul_base::<G>(&t);
                 // GenerateProof(t, G, tweakedKey, C = evaluated, D = blinded):
                 // the lists are swapped relative to the VOPRF, because
                 // t * evaluated == blinded.
-                let mut pairs = Vec::with_capacity(blinded.len());
+                let mut pairs = Zeroizing::new(Vec::with_capacity(blinded.len()));
                 for d in blinded {
-                    let point = G::mul(&d.point, &t_inv);
-                    let bytes = encode_nonidentity::<G>(&point, VoprfError::InvalidInput)?;
-                    // ctgrind: an evaluated element is a wire message.
-                    ct::declassify(bytes.as_ref());
-                    pairs.push(DleqPair {
-                        c: Elem { point, bytes },
-                        d,
-                    });
+                    let c = evaluate_elem(&d, &t_inv)?;
+                    pairs.push(DleqPair { c, d });
                 }
                 let proof = generate_proof::<G, N>(&dsts, &t, &tweaked, &pairs, nonce)?;
                 Ok((pairs.iter().map(|p| p.c.bytes).collect(), proof))
@@ -706,7 +717,8 @@ pub(crate) struct ClientStateCore<G: VoprfGroup> {
     /// `HashToGroup(input)`, kept to check the input `finalize` is given. It is
     /// as sensitive as the input: anyone holding it can test guesses.
     input_element: G::Point,
-    /// The blinded element sent to the server (public).
+    /// The blinded element sent to the server. Its encoding is public; the
+    /// point is wiped, because its coordinates show how it was computed.
     blinded: Elem<G>,
     /// The POPRF tweaked key `Blind` derived from the client's `pkS` and
     /// `info` — RFC 9497 §3.3.3: "Clients store the outputs blind and
@@ -718,6 +730,7 @@ impl<G: VoprfGroup> Zeroize for ClientStateCore<G> {
     fn zeroize(&mut self) {
         self.blind.zeroize();
         self.input_element.zeroize();
+        self.blinded.point.zeroize();
     }
 }
 
@@ -862,26 +875,20 @@ impl<G: VoprfGroup> ClientCore<G> {
         match tweaked {
             None => {
                 // VerifyProof(G, pkS, C = blinded, D = evaluated).
-                let pairs: Vec<_> = states
-                    .iter()
-                    .zip(&evaluated)
-                    .map(|(state, d)| DleqPair {
-                        c: state.blinded,
-                        d: *d,
-                    })
-                    .collect();
+                let pairs = states.iter().zip(&evaluated).map(|(state, d)| DleqPair {
+                    c: state.blinded,
+                    d: *d,
+                });
+                let pairs = Zeroizing::new(pairs.collect::<Vec<_>>());
                 verify_proof::<G>(&dsts, &self.pk, &pairs, &c, &s)?;
             }
             Some(tweaked) => {
                 // VerifyProof(G, tweakedKey, C = evaluated, D = blinded).
-                let pairs: Vec<_> = states
-                    .iter()
-                    .zip(&evaluated)
-                    .map(|(state, c)| DleqPair {
-                        c: *c,
-                        d: state.blinded,
-                    })
-                    .collect();
+                let pairs = states.iter().zip(&evaluated).map(|(state, c)| DleqPair {
+                    c: *c,
+                    d: state.blinded,
+                });
+                let pairs = Zeroizing::new(pairs.collect::<Vec<_>>());
                 verify_proof::<G>(&dsts, &tweaked, &pairs, &c, &s)?;
             }
         }
@@ -914,7 +921,7 @@ fn blind_with<G: VoprfGroup>(
     if ct::declassify_choice(input_element.ct_eq(&G::identity())) {
         return Err(VoprfError::InvalidInput);
     }
-    let point = G::mul(&input_element, blind);
+    let point = Zeroizing::new(G::mul(&input_element, blind));
     // Not the identity: a nonzero blind times a non-identity element.
     let bytes = G::encode_element_unchecked(&point);
     // ctgrind: the blinded element is the wire message (blinding hides the
@@ -923,7 +930,10 @@ fn blind_with<G: VoprfGroup>(
     let state = ClientStateCore {
         blind: *blind,
         input_element: *input_element,
-        blinded: Elem { point, bytes },
+        blinded: Elem {
+            point: *point,
+            bytes,
+        },
         tweaked_key,
     };
     Ok((state, bytes))
@@ -1004,7 +1014,7 @@ pub(crate) mod test_support {
         let dsts = mode.dsts::<G>();
         let blinded = decode_elem::<G>(blinded).unwrap();
         let evaluated = decode_elem::<G>(evaluated).unwrap();
-        let (k, b, pair) = match mode {
+        let (k, bm, pair) = match mode {
             Mode::Voprf => (
                 server.sk,
                 server.pk,
@@ -1015,14 +1025,9 @@ pub(crate) mod test_support {
             ),
             Mode::Poprf(info) => {
                 let t = *server.tweaked_secret(&dsts, info).unwrap();
-                let point = G::mul_base(&t);
-                let b = Elem {
-                    point,
-                    bytes: G::encode_element_unchecked(&point),
-                };
                 (
                     t,
-                    b,
+                    encode_mul_base::<G>(&t),
                     DleqPair {
                         c: evaluated,
                         d: blinded,
@@ -1030,13 +1035,13 @@ pub(crate) mod test_support {
                 )
             }
         };
-        let (m, z) = compute_composites::<G>(&dsts, &b.bytes, core::slice::from_ref(&pair));
+        let (m, z) = compute_composites::<G>(&dsts, &bm, core::slice::from_ref(&pair));
         let ne = i2osp2(G::ELEMENT_LEN);
         let id = G::encode_element_unchecked(&G::identity());
         let c = G::hash_to_scalar(
             &[
                 &ne,
-                b.bytes.as_ref(),
+                bm.as_ref(),
                 &ne,
                 G::encode_element_unchecked(&m).as_ref(),
                 &ne,
@@ -1068,11 +1073,24 @@ pub(crate) mod test_support {
         bool::from(server.sk.ct_eq(&G::scalar_zero()))
     }
 
-    /// Whether a client state's secrets are wiped: a zero blind and an
-    /// identity input element.
+    /// Whether a client state's secrets are wiped: a zero blind, and the
+    /// identity in place of the input element and of the blinded one.
     pub(crate) fn state_is_wiped<G: VoprfGroup>(state: &ClientStateCore<G>) -> bool {
         bool::from(state.blind.ct_eq(&G::scalar_zero()))
             && bool::from(state.input_element.ct_eq(&G::identity()))
+            && bool::from(state.blinded.point.ct_eq(&G::identity()))
+    }
+
+    /// Whether wiping a pair of these two elements leaves the identity in place
+    /// of both points.
+    pub(crate) fn pair_is_wiped<G: VoprfGroup>(c: &[u8], d: &[u8]) -> bool {
+        let mut pair = DleqPair {
+            c: decode_elem::<G>(c).unwrap(),
+            d: decode_elem::<G>(d).unwrap(),
+        };
+        pair.zeroize();
+        bool::from(pair.c.point.ct_eq(&G::identity()))
+            && bool::from(pair.d.point.ct_eq(&G::identity()))
     }
 
     /// `BlindEvaluate` with an explicit proof nonce, for the RFC 9497 "Proof"

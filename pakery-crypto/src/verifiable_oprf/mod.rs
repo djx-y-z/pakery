@@ -156,8 +156,10 @@
 //!   public data and uses the same constant-time operations.
 //! - **Zeroization.** Secret keys and client states are wiped on drop, and
 //!   intermediate secrets (tweaked keys, inverses, nonces, unblinded elements,
-//!   hashed inputs) live in `Zeroizing` buffers. Scalars and points of the
-//!   underlying curve crates are `Copy`, so wiping is best-effort.
+//!   hashed inputs) live in `Zeroizing` buffers. So do the points of the
+//!   elements that are sent: their encoding is public, but their coordinates
+//!   show how they were computed. Scalars and points of the underlying curve
+//!   crates are `Copy`, so wiping is best-effort.
 //!
 //! [RFC 9497]: https://www.rfc-editor.org/rfc/rfc9497
 //! [JKK14]: https://doi.org/10.1007/978-3-662-45608-8_13

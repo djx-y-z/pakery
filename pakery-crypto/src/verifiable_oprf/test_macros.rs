@@ -456,7 +456,7 @@ macro_rules! behaviour_tests {
         info: [$($info:expr)?] $(,)?
     ) => {
         use $crate::verifiable_oprf::protocol::test_support::{
-            degenerate_proof, server_key_is_zero, state_is_wiped, ScriptedRng,
+            degenerate_proof, pair_is_wiped, server_key_is_zero, state_is_wiped, ScriptedRng,
         };
         use $crate::verifiable_oprf::VoprfError;
         use alloc::vec;
@@ -651,6 +651,16 @@ macro_rules! behaviour_tests {
                 client.finalize(&state, b"in", $($info,)? &evaluated, &proof).unwrap_err(),
                 VoprfError::InvalidInput
             );
+        }
+
+        /// The lists that a proof is made and checked over hold points with the
+        /// coordinates that the key or the blind gave them.
+        #[test]
+        fn wiped_pair_holds_no_point() {
+            let (server, client) = setup();
+            let (_, blinded) = client.blind(b"in", $($info,)? &mut rng()).unwrap();
+            let (evaluated, _) = server.blind_evaluate(&blinded, $($info,)? &mut rng()).unwrap();
+            assert!(pair_is_wiped::<$group>(&blinded, &evaluated));
         }
 
         #[test]
