@@ -24,9 +24,9 @@ jobs:
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          # crypto-bigint 0.5.5 (0387) and curve25519-dalek 4.1.3 (0620) have
-          # no fixed release on their lines, and only pakery-tests'
-          # differential suite pulls them in; deny.toml (`[graph] exclude`)
+          # These name no fixed release on the lines of crypto-bigint 0.5.5
+          # (0387) and curve25519-dalek 4.1.3 (0620), and only pakery-tests'
+          # differential suite pulls the two in; deny.toml (`[graph] exclude`)
           # has the reasoning. cargo-audit can ignore an advisory only by id,
           # for every version, so it is cargo-deny below that still fails the
           # run on the versions the published crates use.

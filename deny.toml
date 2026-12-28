@@ -43,10 +43,10 @@ all-features = true
 #   is crypto-bigint 0.5.5, which RUSTSEC-2026-0387 covers and which has no
 #   fixed 0.5 release (the fix is 0.7.6).
 # - curve25519-dalek 4.1.3, with fiat-crypto, which only it pulls in.
-#   RUSTSEC-2026-0620 covers it and there is no fixed 4.x release (the fix is
-#   5.1.0). The bug is in the AVX-512 backend, which 4.1.3 compiles only on a
-#   nightly toolchain; every CI job that runs the differential suite is on
-#   stable.
+#   RUSTSEC-2026-0620 covers it. 4.1.4 has the fix, but the advisory names only
+#   5.1.0 and later as patched, so it covers 4.1.4 too. The bug is in the
+#   AVX-512 backend, which 4.1.3 compiles only on a nightly toolchain; every CI
+#   job that runs the differential suite is on stable.
 #
 # Excluding the versions, not ignoring the advisories, keeps both advisories
 # an error for the lines the published crates do pull in: crypto-bigint 0.7
