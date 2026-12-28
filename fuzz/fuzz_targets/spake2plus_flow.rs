@@ -10,13 +10,16 @@
 //! - Every receiving step returns `Ok`/`Err`, never panics.
 //! - Fuzz-supplied confirmation MACs must never verify: forging them
 //!   requires breaking the MAC, so an `Ok` there is a real break.
+//! - A bad `shareP` is never reported as a fault of the server's own data.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_crypto::{Sha512Hash, Spake2PlusP256, Spake2PlusRistretto255};
-use pakery_spake2plus::{compute_verifier, Prover, Spake2PlusCiphersuite, Verifier};
+use pakery_spake2plus::{
+    compute_verifier, Prover, Spake2PlusCiphersuite, Spake2PlusError, Verifier,
+};
 use rand_chacha::ChaCha8Rng;
 use rand_core::SeedableRng;
 
@@ -46,7 +49,11 @@ fn run<C: Spake2PlusCiphersuite>(which: u8, cut: u8, peer: &[u8]) {
     match which {
         0 => {
             // Honest verifier receives the fuzz bytes as shareP.
-            let _ = Verifier::<C>::start(peer, &w0, &l_bytes, CONTEXT, ID_P, ID_V, &mut rng);
+            let result = Verifier::<C>::start(peer, &w0, &l_bytes, CONTEXT, ID_P, ID_V, &mut rng);
+            assert!(
+                !matches!(result, Err(Spake2PlusError::InvalidInput(_))),
+                "a bad shareP was reported as damaged data of the server"
+            );
         }
         1 => {
             // Honest prover receives fuzz shareV + confirmV.

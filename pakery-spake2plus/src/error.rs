@@ -3,6 +3,11 @@
 use core::fmt;
 
 /// Errors that can occur during SPAKE2+ protocol execution.
+///
+/// # Security
+///
+/// The variants are for a log, not for the other side. On a server, for example,
+/// [`InvalidInput`](Self::InvalidInput) shows that it has a record of this client.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Spake2PlusError {
@@ -14,6 +19,9 @@ pub enum Spake2PlusError {
     ConfirmationFailed,
     /// An internal protocol error occurred.
     InternalError(&'static str),
+    /// This party's own input is wrong, such as a damaged `L` that the Verifier
+    /// stored. The peer did nothing wrong.
+    InvalidInput(&'static str),
 }
 
 impl fmt::Display for Spake2PlusError {
@@ -23,6 +31,7 @@ impl fmt::Display for Spake2PlusError {
             Spake2PlusError::IdentityPoint => write!(f, "identity point encountered"),
             Spake2PlusError::ConfirmationFailed => write!(f, "key confirmation failed"),
             Spake2PlusError::InternalError(msg) => write!(f, "internal error: {msg}"),
+            Spake2PlusError::InvalidInput(msg) => write!(f, "invalid input: {msg}"),
         }
     }
 }
@@ -36,7 +45,7 @@ impl From<pakery_core::PakeError> for Spake2PlusError {
             pakery_core::PakeError::InvalidPoint => Spake2PlusError::InvalidPoint,
             pakery_core::PakeError::IdentityPoint => Spake2PlusError::IdentityPoint,
             pakery_core::PakeError::ProtocolError(msg) => Spake2PlusError::InternalError(msg),
-            pakery_core::PakeError::InvalidInput(msg) => Spake2PlusError::InternalError(msg),
+            pakery_core::PakeError::InvalidInput(msg) => Spake2PlusError::InvalidInput(msg),
             // A variant that a later pakery-core has.
             _ => Spake2PlusError::InternalError("unknown error"),
         }
@@ -52,6 +61,7 @@ impl From<Spake2PlusError> for pakery_core::PakeError {
                 pakery_core::PakeError::ProtocolError("key confirmation failed")
             }
             Spake2PlusError::InternalError(msg) => pakery_core::PakeError::ProtocolError(msg),
+            Spake2PlusError::InvalidInput(msg) => pakery_core::PakeError::InvalidInput(msg),
         }
     }
 }
@@ -88,6 +98,10 @@ mod tests {
             Spake2PlusError::InternalError("kdf").to_string(),
             "internal error: kdf"
         );
+        assert_eq!(
+            Spake2PlusError::InvalidInput("bad L").to_string(),
+            "invalid input: bad L"
+        );
     }
 
     #[test]
@@ -106,7 +120,7 @@ mod tests {
         ));
         assert!(matches!(
             Spake2PlusError::from(PakeError::InvalidInput("x")),
-            Spake2PlusError::InternalError("x")
+            Spake2PlusError::InvalidInput("x")
         ));
     }
 
@@ -127,6 +141,10 @@ mod tests {
         assert!(matches!(
             PakeError::from(Spake2PlusError::InternalError("x")),
             PakeError::ProtocolError("x")
+        ));
+        assert!(matches!(
+            PakeError::from(Spake2PlusError::InvalidInput("x")),
+            PakeError::InvalidInput("x")
         ));
     }
 }

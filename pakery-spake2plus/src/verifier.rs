@@ -69,6 +69,16 @@ impl<C: Spake2PlusCiphersuite> Verifier<C> {
     ///
     /// Returns `(shareV_bytes, confirmV, state)` where `shareV_bytes` and `confirmV`
     /// are sent to the Prover.
+    ///
+    /// # Errors
+    ///
+    /// - [`InvalidPoint`](Spake2PlusError::InvalidPoint) or
+    ///   [`IdentityPoint`](Spake2PlusError::IdentityPoint): the Prover's share is bad.
+    /// - [`InvalidInput`](Spake2PlusError::InvalidInput): `l_bytes` is not a group
+    ///   element, or is the identity. What the server stored is damaged. Answer this
+    ///   client like an unknown one, so that the run fails like any other. Then repair
+    ///   the record: starting twice takes a little longer than once, and that shows
+    ///   that the client exists.
     pub fn start(
         share_p_bytes: &[u8],
         w0: &<C::Group as CpaceGroup>::Scalar,
@@ -138,8 +148,15 @@ impl<C: Spake2PlusCiphersuite> Verifier<C> {
         // Decode M from ciphersuite constants
         let m = C::Group::from_bytes(C::M_BYTES)?;
 
-        // Decode L (verifier point), half of the stored password record
-        let l = Zeroizing::new(C::Group::from_bytes(l_bytes)?);
+        // Decode L (verifier point), half of the stored password record. A bad one
+        // is this party's own fault, not the Prover's.
+        let l = Zeroizing::new(
+            C::Group::from_bytes(l_bytes)
+                .map_err(|_| Spake2PlusError::InvalidInput("L is not a group element"))?,
+        );
+        if l.is_identity() {
+            return Err(Spake2PlusError::InvalidInput("L is the identity"));
+        }
 
         // Decode N from ciphersuite constants
         let n = C::Group::from_bytes(C::N_BYTES)?;

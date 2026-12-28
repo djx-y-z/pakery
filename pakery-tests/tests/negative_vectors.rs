@@ -28,8 +28,8 @@
 //!   non-canonical scalar is a deserialization error and a zero one a
 //!   verification failure, RFC 9497 §4 allowing `[0, p - 1]`;
 //! - SPAKE2 `finish` on both parties (bad peer share);
-//! - SPAKE2+ `Verifier::start` (bad prover share) and `Prover::finish`
-//!   (bad verifier share);
+//! - SPAKE2+ `Verifier::start` (bad prover share, bad stored `L`) and
+//!   `Prover::finish` (bad verifier share);
 //! - both of these again with a valid share that makes a shared element the
 //!   identity, which only a peer that knows the password scalar can do;
 //! - OPAQUE registration and login step functions (bad blinded/evaluated
@@ -87,8 +87,8 @@ fn bad_points(v: &GroupVectors) -> impl Iterator<Item = &Entry> {
         .chain(core::iter::once(&v.identity_point))
 }
 
-/// The error for a bad element that the peer sent, by the contract of `DhGroup`
-/// and `Oprf`, and of SPAKE2 and SPAKE2+. `len` is the length of an element: on
+/// The error for a bad element that the peer sent, by the contract of `CpaceGroup`,
+/// `DhGroup` and `Oprf`, and of SPAKE2 and SPAKE2+. `len` is the length of an element: on
 /// P-256 the identity has another, so there it does not decode at all.
 fn assert_peer_error<T>(
     result: Result<T, PakeError>,
@@ -398,20 +398,37 @@ fn sweep_spake2plus<C: pakery_spake2plus::Spake2PlusCiphersuite>(v: &GroupVector
     let l_bytes = compute_verifier::<C>(&w1);
     let context = b"negative-vector-sweep";
     let len = C::M_BYTES.len();
+    let (share_p, _) =
+        Prover::<C>::start(&w0, &w1, context, b"client", b"server", &mut rng).unwrap();
 
     for e in bad_points(v) {
         let bad = h(&e.hex);
 
-        // Verifier receives the bad point as the prover's share.
-        let result =
-            Verifier::<C>::start(&bad, &w0, &l_bytes, context, b"client", b"server", &mut rng);
-        assert_peer_error(
-            result.map_err(PakeError::from),
-            e,
-            v,
-            len,
-            "SPAKE2+ verifier",
+        // The verifier reads the bad point as the `L` that it stored. That is its
+        // own fault, so the error is not the one for a bad share.
+        let error =
+            Verifier::<C>::start(&share_p, &w0, &bad, context, b"client", b"server", &mut rng)
+                .err();
+        assert!(
+            matches!(error, Some(Spake2PlusError::InvalidInput(_))),
+            "SPAKE2+ verifier must reject L {}: {} (got {error:?})",
+            e.name,
+            e.reason
         );
+
+        // Verifier receives the bad point as the prover's share. It blames the
+        // prover, also if the `L` that it stored is bad too.
+        for l in [&l_bytes, &bad] {
+            let result =
+                Verifier::<C>::start(&bad, &w0, l, context, b"client", b"server", &mut rng);
+            assert_peer_error(
+                result.map_err(PakeError::from),
+                e,
+                v,
+                len,
+                "SPAKE2+ verifier",
+            );
+        }
 
         // Prover receives the bad point as the verifier's share. It must be
         // rejected before any MAC comparison: with this dummy confirmV, that
@@ -427,8 +444,6 @@ fn sweep_spake2plus<C: pakery_spake2plus::Spake2PlusCiphersuite>(v: &GroupVector
     // own rule.
     let mask = |point| C::Group::from_bytes(point).unwrap().scalar_mul(&w0);
     let zero = C::Group::scalar_from_wide_bytes(&[0; 64]).expect("zero scalar");
-    let (share_p, _) =
-        Prover::<C>::start(&w0, &w1, context, b"client", b"server", &mut rng).unwrap();
     let (share_v, _, _) = Verifier::<C>::start(
         &share_p, &w0, &l_bytes, context, b"client", b"server", &mut rng,
     )
@@ -451,14 +466,6 @@ fn sweep_spake2plus<C: pakery_spake2plus::Spake2PlusCiphersuite>(v: &GroupVector
         &mut rng,
     );
     assert!(matches!(result.err(), Some(Spake2PlusError::IdentityPoint)));
-    // L = the identity gives only V, where the identity has an encoding.
-    let l_bytes = h(&v.identity_point.hex);
-    if C::Group::from_bytes(&l_bytes).is_ok() {
-        let result = Verifier::<C>::start(
-            &share_p, &w0, &l_bytes, context, b"client", b"server", &mut rng,
-        );
-        assert!(matches!(result.err(), Some(Spake2PlusError::IdentityPoint)));
-    }
 }
 
 // --- OPAQUE (RFC 9807) ---

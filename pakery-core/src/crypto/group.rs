@@ -28,7 +28,16 @@ pub trait CpaceGroup: Clone + PartialEq + Zeroize {
     /// Serialize to bytes.
     fn to_bytes(&self) -> Vec<u8>;
 
-    /// Deserialize from bytes.
+    /// Deserialize from bytes. A group may accept the identity here, so check
+    /// [`is_identity`](Self::is_identity) after it.
+    ///
+    /// # Errors
+    ///
+    /// [`PakeError::InvalidPoint`] if the bytes are not the encoding of a group
+    /// element, or have the wrong length. A group that refuses the identity returns
+    /// this error for it, or [`PakeError::IdentityPoint`]. Callers rely on it: the
+    /// bytes are often the peer's, and [`PakeError::InvalidInput`] would mean a fault
+    /// of this party.
     fn from_bytes(bytes: &[u8]) -> Result<Self, PakeError>;
 
     /// Map uniform random bytes (of length `2 * field_size`) to a group element.

@@ -9,7 +9,8 @@ use core::fmt;
 /// The variants are for a log, not for the other side.
 ///
 /// - **A server** answers every login that fails in the same way, whether the
-///   password was wrong, the client is unknown or a message was broken.
+///   password was wrong, the client is unknown, its record is damaged or a
+///   message was broken.
 /// - **A client** does not show the server which error a KE2 gave it. After a wrong
 ///   password it is [`EnvelopeRecoveryError`]. [`ServerAuthenticationError`], or
 ///   [`DeserializationError`] for the server's key share, comes only once the
@@ -36,7 +37,11 @@ pub enum OpaqueError {
     DeserializationError,
     /// An internal error occurred.
     InternalError(&'static str),
-    /// Invalid input was provided.
+    /// This party's own input is wrong: a damaged record or key that it stored, or a
+    /// password, an identity or `context` that is too long. The peer can cause it only
+    /// where the application takes an identity or `context` from a message and does
+    /// not limit its length, or stored a client's public key unchecked, as versions
+    /// before 0.7 did.
     InvalidInput(&'static str),
 }
 

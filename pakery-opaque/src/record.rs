@@ -54,13 +54,16 @@ impl<C: OpaqueCiphersuite> ClientRecord<C> {
     ///
     /// # Errors
     ///
-    /// [`DeserializationError`](OpaqueError::DeserializationError) if the length
-    /// is wrong.
+    /// [`InvalidInput`](OpaqueError::InvalidInput) if the length is wrong. What the
+    /// server stored is damaged, or belongs to another suite. Answer this client with
+    /// [`ServerLogin::start_fake`](crate::ServerLogin::start_fake), so that the login
+    /// fails like any other. Do not delete the record: the client's export key would
+    /// be lost.
     pub fn restore(stored: &[u8]) -> Result<Self, OpaqueError> {
         crate::ciphersuite::assert_lengths::<C>();
-        Ok(Self::unchecked(RegistrationRecord::deserialize::<C>(
-            stored,
-        )?))
+        let message = RegistrationRecord::deserialize::<C>(stored)
+            .map_err(|_| OpaqueError::InvalidInput("stored record has the wrong length"))?;
+        Ok(Self::unchecked(message))
     }
 
     /// Create the record of a client that does not exist: a random public key, a

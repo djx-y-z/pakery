@@ -488,7 +488,7 @@ fn wrong_length<C: OpaqueCiphersuite>() {
         assert!(
             matches!(
                 ClientRecord::<C>::restore(&wrong),
-                Err(OpaqueError::DeserializationError)
+                Err(OpaqueError::InvalidInput(_))
             ),
             "restore accepted length {len}"
         );

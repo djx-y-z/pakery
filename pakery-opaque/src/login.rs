@@ -278,10 +278,14 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
     ///
     /// - [`DeserializationError`](OpaqueError::DeserializationError): KE1 holds an
     ///   invalid group element or key share.
-    /// - [`InvalidInput`](OpaqueError::InvalidInput): the record holds an invalid
-    ///   public key, one that
-    ///   [`ServerRegistration::finish`](crate::ServerRegistration::finish) refuses,
-    ///   or `context` or an identity is longer than 65,535 bytes.
+    /// - [`InvalidInput`](OpaqueError::InvalidInput): `context` or an identity is
+    ///   longer than 65,535 bytes, or the record holds an invalid public key, one that
+    ///   [`ServerRegistration::finish`](crate::ServerRegistration::finish) refuses.
+    ///   Check the lengths before the call. If the error still comes, answer with
+    ///   [`start_fake`](Self::start_fake), so that the login fails like any other, and
+    ///   repair the record: both calls together take up to twice as long as one, and
+    ///   that shows that the client exists. Do not delete it: the client's export key
+    ///   would be lost, and its name could look free for a new registration.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         setup: &ServerSetup<C>,

@@ -10,7 +10,9 @@ pub enum PakeError {
     InvalidPoint,
     /// A computed or received point is the group identity element.
     IdentityPoint,
-    /// Invalid input was provided.
+    /// The caller's own argument is wrong, such as a key that is zero. A bad element
+    /// from the peer is [`InvalidPoint`](Self::InvalidPoint) or
+    /// [`IdentityPoint`](Self::IdentityPoint).
     InvalidInput(&'static str),
     /// A protocol-level error occurred.
     ProtocolError(&'static str),

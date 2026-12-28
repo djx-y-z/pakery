@@ -23,7 +23,8 @@
 //! - **Answer unknown clients like known ones**, if it has to stay secret which
 //!   clients exist. The RFC says nothing about them. Run [`Verifier::start`] on a
 //!   record made once from random scalars, with the name that was asked for: that
-//!   client then fails as with a wrong password. Looking up a client that does not
+//!   client then fails as with a wrong password. Do the same for a client whose
+//!   stored `w0` or `L` turns out to be damaged. Looking up a client that does not
 //!   exist has to take as long as looking up one that does. A registration still
 //!   shows which names are taken, so limit the rate of those requests.
 //! - **Name both parties.** An empty identity is only for applications where it
