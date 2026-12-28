@@ -22,6 +22,7 @@
 //!   with the old ones once more and registers again with the new ones. The record
 //!   does not say which ones it was made with, so store that with it, and tell the
 //!   client before it starts a login. For an unknown client, name the current ones.
+//!   So whoever is told older ones knows that this client exists.
 //! - **Use the same identities at every login as at registration.** An empty one
 //!   stands for the party's public key (4), so a name at registration does not
 //!   match an empty identity at login, and the right password fails.
