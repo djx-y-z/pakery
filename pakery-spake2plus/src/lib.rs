@@ -12,6 +12,20 @@
 //!   password and both identities (3.2), as the example in the README does.
 //!   Whoever steals the record `(w0, L)` can guess passwords offline, and this
 //!   hash is what makes a guess expensive.
+//! - **Store only `w0` and `L`** on the server. Whoever steals `w1` as well, or the
+//!   hash that both scalars come from, can log in as the client.
+//! - **Register over a channel** that authenticates the server and keeps `w0` and
+//!   `L` confidential, such as TLS. Whoever reads them can guess the password
+//!   offline, and can play the server to this client.
+//! - **Count every run as a guess.** One run tests one password, and the server's
+//!   MAC tells the client whether it was right. Count a run that ends without a
+//!   valid `confirmP` as failed, and limit how many there can be.
+//! - **Answer unknown clients like known ones**, if it has to stay secret which
+//!   clients exist. The RFC says nothing about them. Run [`Verifier::start`] on a
+//!   record made once from random scalars, with the name that was asked for: that
+//!   client then fails as with a wrong password. Looking up a client that does not
+//!   exist has to take as long as looking up one that does. A registration still
+//!   shows which names are taken, so limit the rate of those requests.
 //! - **Name both parties.** An empty identity is only for applications where it
 //!   is implicit; otherwise the two sides may disagree over who is
 //!   authenticated (3.3).

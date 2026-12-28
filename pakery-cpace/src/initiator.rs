@@ -20,7 +20,9 @@ use pakery_core::SharedSecret;
 pub struct CpaceOutput {
     /// The intermediate session key.
     pub isk: SharedSecret,
-    /// Optional session ID output.
+    /// A public identifier of this run, the draft's `sid_output` (Section 10.6).
+    /// Both sides get the same one even if their passwords differ, so it does not
+    /// show that the passwords were the same.
     pub session_id: Vec<u8>,
 }
 

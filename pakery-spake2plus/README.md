@@ -58,7 +58,8 @@ let hash = Argon2idKsf::stretch(&input, 128).unwrap();
 let w0 = Ristretto255Group::scalar_from_wide_bytes(&hash[..64]).unwrap();
 let w1 = Ristretto255Group::scalar_from_wide_bytes(&hash[64..]).unwrap();
 
-// Server stores the verifier L = w1 * G
+// The server stores `w0` and L = w1 * G. It must not keep `w1` or `hash`: whoever
+// stole one of those as well could log in without guessing the password
 let l_bytes = compute_verifier::<MySpake2PlusSuite>(&w1);
 
 // Prover (client) starts

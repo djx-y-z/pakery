@@ -29,6 +29,9 @@ pub struct Spake2Unconfirmed {
 
 impl Spake2Unconfirmed {
     /// This party's confirmation MAC, to be sent to the peer.
+    ///
+    /// A sends its MAC first. B sends its own only after [`confirm`](Self::confirm)
+    /// has accepted A's (RFC 9382 Section 3.1), so B copies it before that call.
     #[must_use]
     pub fn confirmation_mac(&self) -> &[u8] {
         &self.confirmation_mac

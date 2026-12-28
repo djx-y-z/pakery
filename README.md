@@ -138,6 +138,9 @@ crates offer `test-utils`. See each crate's README.
 
 - All crates use `#![forbid(unsafe_code)]`
 - Constant-time comparisons via the [`subtle`](https://crates.io/crates/subtle) crate
+- Constant time needs an optimized build without `debug-assertions` and
+  `overflow-checks`, which is what Cargo's `release` profile gives by default. The
+  crates below pakery assume it, and pakery's own check runs with both switched off
 - Secret values zeroized on drop via [`zeroize`](https://crates.io/crates/zeroize)
 - What the compiler leaves on the stack is not wiped. An application can do that
   after each step with

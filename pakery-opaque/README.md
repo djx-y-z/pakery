@@ -30,8 +30,9 @@ rand_core = "0.10"
 The suite below uses `IdentityKsf`, which applies **no password hardening** —
 it keeps the example short and matches the RFC 9807 test vectors. That choice
 removes exactly the protection the paragraph above describes: with an identity
-KSF, an attacker who steals the registration record can test password guesses
-at the cost of one OPRF evaluation each. For production, use the pre-built
+KSF, an attacker who steals the registration record and the server's OPRF seed
+can test password guesses at the cost of one OPRF evaluation each. For
+production, use the pre-built
 `pakery_crypto::OpaqueRistretto255Argon2` / `OpaqueP256Argon2` suites (behind
 the `argon2` feature), or a real key stretching function of your own.
 

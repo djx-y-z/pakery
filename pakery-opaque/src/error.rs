@@ -6,24 +6,30 @@ use core::fmt;
 ///
 /// # Security
 ///
-/// The distinct error variants are useful for server-side logging and
-/// debugging, but they **must not** be exposed verbatim to remote clients.
-/// Returning different error messages for [`ServerAuthenticationError`] and
-/// [`EnvelopeRecoveryError`] can serve as an oracle, allowing an attacker to
-/// distinguish "wrong password" from "server MAC failure" from other
-/// conditions.  Always map all authentication-related errors to a single opaque
-/// response before sending over the wire.
+/// The variants are for a log, not for the other side.
 ///
+/// - **A server** answers every login that fails in the same way, whether the
+///   password was wrong, the client is unknown or a message was broken.
+/// - **A client** does not show the server which error a KE2 gave it. After a wrong
+///   password it is [`EnvelopeRecoveryError`]. [`ServerAuthenticationError`], or
+///   [`DeserializationError`] for the server's key share, comes only once the
+///   password has opened the envelope. So the difference would tell an attacker
+///   who plays the server whether a guess was right.
+///
+/// [`DeserializationError`]: OpaqueError::DeserializationError
 /// [`ServerAuthenticationError`]: OpaqueError::ServerAuthenticationError
 /// [`EnvelopeRecoveryError`]: OpaqueError::EnvelopeRecoveryError
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OpaqueError {
-    /// The server's MAC did not verify during login.
+    /// The server's MAC did not verify during login. Only a client returns this.
     ServerAuthenticationError,
     /// The client's MAC did not verify during login.
     ClientAuthenticationError,
-    /// The envelope could not be recovered (wrong password).
+    /// The envelope could not be recovered. Most often the password is wrong. It can
+    /// also be that something differs from the registration (an identity, the key
+    /// stretching function, the `credential_id`, the server's setup), or that the
+    /// server has no record of this client. Only a client returns this.
     EnvelopeRecoveryError,
     /// A message has the wrong length, or holds something that is not a valid
     /// group element or public key.

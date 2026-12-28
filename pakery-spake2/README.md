@@ -76,14 +76,16 @@ let (pb, state_b) = PartyB::<MySpake2Suite>::start(
 let pending_a = state_a.finish(&pb).unwrap();
 let pending_b = state_b.finish(&pa).unwrap();
 
-// Each side sends its confirmation MAC
+// A sends its confirmation MAC first
 let mac_a = pending_a.confirmation_mac().to_vec();
-let mac_b = pending_b.confirmation_mac().to_vec();
 
-// Each side checks the other's. Only this shows that the passwords were the
-// same, so only this gives out the session key
-let key_a = pending_a.confirm(&mac_b).unwrap();
+// B checks it, and sends its own only if it was right. Only the peer's MAC shows
+// that the passwords were the same, so only `confirm` gives out the session key
+let mac_b = pending_b.confirmation_mac().to_vec();
 let key_b = pending_b.confirm(&mac_a).unwrap();
+
+// A checks B's
+let key_a = pending_a.confirm(&mac_b).unwrap();
 
 assert_eq!(key_a, key_b);
 ```
