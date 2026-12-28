@@ -15,7 +15,7 @@ use pakery_opaque::{
 };
 
 /// The ready-made suite and not a copy of it, so that the vectors check its constants too.
-type OpaqueRistretto255Sha512 = pakery_crypto::OpaqueRistretto255;
+type OpaqueRistretto255Sha512 = pakery_crypto::OpaqueRistretto255Unstretched;
 
 /// Deterministic RNG that returns pre-determined bytes, one scalar at a time.
 struct SequentialRng {
@@ -910,9 +910,12 @@ mod argon2_tests {
                 TypeId::of::<pakery_crypto::Argon2idKsf>()
             );
         }
-        check::<pakery_crypto::OpaqueRistretto255Argon2, pakery_crypto::OpaqueRistretto255>();
+        check::<
+            pakery_crypto::OpaqueRistretto255Argon2,
+            pakery_crypto::OpaqueRistretto255Unstretched,
+        >();
         #[cfg(feature = "p256")]
-        check::<pakery_crypto::OpaqueP256Argon2, pakery_crypto::OpaqueP256>();
+        check::<pakery_crypto::OpaqueP256Argon2, pakery_crypto::OpaqueP256Unstretched>();
     }
 
     /// A ciphersuite whose KSF returns something other than `Nh` bytes must

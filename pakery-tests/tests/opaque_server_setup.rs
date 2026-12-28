@@ -79,22 +79,22 @@ fn restore_rejects_bad_input<C: OpaqueCiphersuite>(seed: u64) {
 
 #[test]
 fn restored_setup_serves_old_records_ristretto255() {
-    restored_setup_serves_old_records::<pakery_crypto::OpaqueRistretto255>(1);
+    restored_setup_serves_old_records::<pakery_crypto::OpaqueRistretto255Unstretched>(1);
 }
 
 #[cfg(feature = "p256")]
 #[test]
 fn restored_setup_serves_old_records_p256() {
-    restored_setup_serves_old_records::<pakery_crypto::OpaqueP256>(2);
+    restored_setup_serves_old_records::<pakery_crypto::OpaqueP256Unstretched>(2);
 }
 
 #[test]
 fn restore_rejects_bad_input_ristretto255() {
-    restore_rejects_bad_input::<pakery_crypto::OpaqueRistretto255>(3);
+    restore_rejects_bad_input::<pakery_crypto::OpaqueRistretto255Unstretched>(3);
 }
 
 #[cfg(feature = "p256")]
 #[test]
 fn restore_rejects_bad_input_p256() {
-    restore_rejects_bad_input::<pakery_crypto::OpaqueP256>(4);
+    restore_rejects_bad_input::<pakery_crypto::OpaqueP256Unstretched>(4);
 }

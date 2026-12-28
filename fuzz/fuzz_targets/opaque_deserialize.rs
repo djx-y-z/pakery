@@ -11,7 +11,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pakery_crypto::{OpaqueP256, OpaqueRistretto255};
+use pakery_crypto::{OpaqueP256Unstretched, OpaqueRistretto255Unstretched};
 use pakery_opaque::{
     CredentialResponse, Envelope, OpaqueCiphersuite, RegistrationRecord, RegistrationRequest,
     RegistrationResponse, KE1, KE2, KE3,
@@ -50,8 +50,8 @@ fuzz_target!(|input: &[u8]| {
         return;
     };
     if sel & 0x08 == 0 {
-        dispatch::<OpaqueRistretto255>(sel, data);
+        dispatch::<OpaqueRistretto255Unstretched>(sel, data);
     } else {
-        dispatch::<OpaqueP256>(sel, data);
+        dispatch::<OpaqueP256Unstretched>(sel, data);
     }
 });

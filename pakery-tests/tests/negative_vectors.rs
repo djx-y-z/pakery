@@ -692,7 +692,7 @@ fn ristretto255_spake2plus() {
 
 #[test]
 fn ristretto255_opaque() {
-    sweep_opaque::<pakery_crypto::OpaqueRistretto255>(&vectors().ristretto255);
+    sweep_opaque::<pakery_crypto::OpaqueRistretto255Unstretched>(&vectors().ristretto255);
 }
 
 // --- P-256 suite ---
@@ -734,6 +734,6 @@ mod p256_suite {
 
     #[test]
     fn p256_opaque() {
-        sweep_opaque::<pakery_crypto::OpaqueP256>(&vectors().p256);
+        sweep_opaque::<pakery_crypto::OpaqueP256Unstretched>(&vectors().p256);
     }
 }

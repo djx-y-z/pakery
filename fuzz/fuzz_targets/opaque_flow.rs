@@ -19,7 +19,7 @@
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use pakery_crypto::{OpaqueP256, OpaqueRistretto255};
+use pakery_crypto::{OpaqueP256Unstretched, OpaqueRistretto255Unstretched};
 use pakery_opaque::{
     ClientLogin, ClientRecord, ClientRegistration, OpaqueCiphersuite, RegistrationRecord,
     RegistrationRequest, RegistrationResponse, ServerLogin, ServerRegistration, ServerSetup, KE1,
@@ -233,8 +233,8 @@ fn run<C: OpaqueCiphersuite>(inp: &FlowInput) {
 
 fuzz_target!(|inp: FlowInput| {
     if inp.suite_p256 {
-        run::<OpaqueP256>(&inp);
+        run::<OpaqueP256Unstretched>(&inp);
     } else {
-        run::<OpaqueRistretto255>(&inp);
+        run::<OpaqueRistretto255Unstretched>(&inp);
     }
 });

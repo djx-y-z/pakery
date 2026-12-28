@@ -16,7 +16,7 @@ use pakery_opaque::{
 };
 
 /// The ready-made suite and not a copy of it, so that the vectors check its constants too.
-type OpaqueP256Sha256 = pakery_crypto::OpaqueP256;
+type OpaqueP256Sha256 = pakery_crypto::OpaqueP256Unstretched;
 
 /// Deterministic RNG that returns pre-determined bytes, one scalar at a time.
 struct SequentialRng {

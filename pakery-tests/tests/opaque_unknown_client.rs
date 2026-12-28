@@ -120,13 +120,13 @@ fn run_fake_vector<C: OpaqueCiphersuite>(v: &FakeVector) {
 
 #[test]
 fn rfc_fake_vector_ristretto255() {
-    run_fake_vector::<pakery_crypto::OpaqueRistretto255>(&RISTRETTO255);
+    run_fake_vector::<pakery_crypto::OpaqueRistretto255Unstretched>(&RISTRETTO255);
 }
 
 #[cfg(feature = "p256")]
 #[test]
 fn rfc_fake_vector_p256() {
-    run_fake_vector::<pakery_crypto::OpaqueP256>(&P256);
+    run_fake_vector::<pakery_crypto::OpaqueP256Unstretched>(&P256);
 }
 
 // ==========================================================================
@@ -346,13 +346,13 @@ fn assert_same_work<C: OpaqueCiphersuite>(seed: u64) {
 
 #[test]
 fn start_fake_does_the_work_of_start_ristretto255() {
-    assert_same_work::<pakery_crypto::OpaqueRistretto255>(1);
+    assert_same_work::<pakery_crypto::OpaqueRistretto255Unstretched>(1);
 }
 
 #[cfg(feature = "p256")]
 #[test]
 fn start_fake_does_the_work_of_start_p256() {
-    assert_same_work::<pakery_crypto::OpaqueP256>(2);
+    assert_same_work::<pakery_crypto::OpaqueP256Unstretched>(2);
 }
 
 // ==========================================================================
@@ -427,15 +427,15 @@ fn evaluated_element_depends_on_the_name<C: OpaqueCiphersuite>(seed: u64) {
 
 #[test]
 fn unknown_client_ristretto255() {
-    fake_login_ends_as_a_wrong_password::<pakery_crypto::OpaqueRistretto255>(3);
-    fake_record_is_the_one_of_the_rfc::<pakery_crypto::OpaqueRistretto255>(4);
-    evaluated_element_depends_on_the_name::<pakery_crypto::OpaqueRistretto255>(7);
+    fake_login_ends_as_a_wrong_password::<pakery_crypto::OpaqueRistretto255Unstretched>(3);
+    fake_record_is_the_one_of_the_rfc::<pakery_crypto::OpaqueRistretto255Unstretched>(4);
+    evaluated_element_depends_on_the_name::<pakery_crypto::OpaqueRistretto255Unstretched>(7);
 }
 
 #[cfg(feature = "p256")]
 #[test]
 fn unknown_client_p256() {
-    fake_login_ends_as_a_wrong_password::<pakery_crypto::OpaqueP256>(5);
-    fake_record_is_the_one_of_the_rfc::<pakery_crypto::OpaqueP256>(6);
-    evaluated_element_depends_on_the_name::<pakery_crypto::OpaqueP256>(8);
+    fake_login_ends_as_a_wrong_password::<pakery_crypto::OpaqueP256Unstretched>(5);
+    fake_record_is_the_one_of_the_rfc::<pakery_crypto::OpaqueP256Unstretched>(6);
+    evaluated_element_depends_on_the_name::<pakery_crypto::OpaqueP256Unstretched>(8);
 }

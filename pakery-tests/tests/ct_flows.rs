@@ -395,13 +395,13 @@ fn opaque_flow<C: pakery_opaque::OpaqueCiphersuite>(seed: u64) {
 
 #[test]
 fn ct_opaque_ristretto255() {
-    opaque_flow::<pakery_crypto::OpaqueRistretto255>(9);
+    opaque_flow::<pakery_crypto::OpaqueRistretto255Unstretched>(9);
 }
 
 #[cfg(feature = "p256")]
 #[test]
 fn ct_opaque_p256() {
-    opaque_flow::<pakery_crypto::OpaqueP256>(10);
+    opaque_flow::<pakery_crypto::OpaqueP256Unstretched>(10);
 }
 
 /// `DhGroup::public_key_from_private` on a secret key: the key is marked here

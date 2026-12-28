@@ -113,14 +113,14 @@ pub use verifiable_oprf::{
 pub use suites::CpaceP256;
 #[cfg(all(feature = "cpace", feature = "ristretto255"))]
 pub use suites::CpaceRistretto255;
-#[cfg(all(feature = "opaque", feature = "p256"))]
-pub use suites::OpaqueP256;
 #[cfg(all(feature = "opaque", feature = "p256", feature = "argon2"))]
 pub use suites::OpaqueP256Argon2;
-#[cfg(all(feature = "opaque", feature = "ristretto255"))]
-pub use suites::OpaqueRistretto255;
+#[cfg(all(feature = "opaque", feature = "p256"))]
+pub use suites::OpaqueP256Unstretched;
 #[cfg(all(feature = "opaque", feature = "ristretto255", feature = "argon2"))]
 pub use suites::OpaqueRistretto255Argon2;
+#[cfg(all(feature = "opaque", feature = "ristretto255"))]
+pub use suites::OpaqueRistretto255Unstretched;
 #[cfg(all(feature = "spake2", feature = "p256"))]
 pub use suites::Spake2P256;
 #[cfg(all(feature = "spake2plus", feature = "p256"))]

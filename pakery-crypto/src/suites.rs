@@ -157,11 +157,16 @@ impl pakery_spake2plus::Spake2PlusCiphersuite for Spake2PlusP256 {
 ///
 /// Uses the identity key stretching function (no password hardening).
 /// Suitable for testing; for production use [`OpaqueRistretto255Argon2`].
+///
+/// Before `0.7.0` this suite was called `OpaqueRistretto255`. A client that
+/// registered with it has to keep it: with [`OpaqueRistretto255Argon2`] the right
+/// password fails. Naming that suite only on the server does not protect the
+/// password, because only the client stretches it.
 #[cfg(all(feature = "opaque", feature = "ristretto255"))]
-pub struct OpaqueRistretto255;
+pub struct OpaqueRistretto255Unstretched;
 
 #[cfg(all(feature = "opaque", feature = "ristretto255"))]
-impl pakery_opaque::OpaqueCiphersuite for OpaqueRistretto255 {
+impl pakery_opaque::OpaqueCiphersuite for OpaqueRistretto255Unstretched {
     type Hash = crate::Sha512Hash;
     type Kdf = crate::HkdfSha512;
     type Mac = crate::HmacSha512;
@@ -184,11 +189,16 @@ impl pakery_opaque::OpaqueCiphersuite for OpaqueRistretto255 {
 ///
 /// Uses the identity key stretching function (no password hardening).
 /// Suitable for testing; for production use [`OpaqueP256Argon2`].
+///
+/// Before `0.7.0` this suite was called `OpaqueP256`. A client that registered
+/// with it has to keep it: with [`OpaqueP256Argon2`] the right password fails.
+/// Naming that suite only on the server does not protect the password, because
+/// only the client stretches it.
 #[cfg(all(feature = "opaque", feature = "p256"))]
-pub struct OpaqueP256;
+pub struct OpaqueP256Unstretched;
 
 #[cfg(all(feature = "opaque", feature = "p256"))]
-impl pakery_opaque::OpaqueCiphersuite for OpaqueP256 {
+impl pakery_opaque::OpaqueCiphersuite for OpaqueP256Unstretched {
     type Hash = crate::Sha256Hash;
     type Kdf = crate::HkdfSha256;
     type Mac = crate::HmacSha256;

@@ -19,9 +19,9 @@
 use pakery_core::crypto::{CpaceGroup, DhGroup, Hash, Oprf};
 use pakery_cpace::{CpaceCiphersuite, CpaceInitiator, CpaceMode, CpaceResponder};
 use pakery_crypto::{
-    CpaceP256, CpaceRistretto255, OpaqueP256, OpaqueRistretto255, P256Dh, P256Group, P256Oprf,
-    Ristretto255Dh, Ristretto255Group, Ristretto255Oprf, Sha512Hash, Spake2P256, Spake2PlusP256,
-    Spake2PlusRistretto255, Spake2Ristretto255,
+    CpaceP256, CpaceRistretto255, OpaqueP256Unstretched, OpaqueRistretto255Unstretched, P256Dh,
+    P256Group, P256Oprf, Ristretto255Dh, Ristretto255Group, Ristretto255Oprf, Sha512Hash,
+    Spake2P256, Spake2PlusP256, Spake2PlusRistretto255, Spake2Ristretto255,
 };
 use pakery_opaque::{
     ClientLogin, ClientRegistration, CredentialResponse, Envelope, OpaqueCiphersuite, ServerLogin,
@@ -131,8 +131,8 @@ fn opaque_deserialize_seeds() {
         );
     }
     for (suite_bit, msgs) in [
-        (0u8, opaque_messages::<OpaqueRistretto255>()),
-        (8, opaque_messages::<OpaqueP256>()),
+        (0u8, opaque_messages::<OpaqueRistretto255Unstretched>()),
+        (8, opaque_messages::<OpaqueP256Unstretched>()),
     ] {
         for (kind, msg) in msgs.iter().enumerate() {
             write_seed(

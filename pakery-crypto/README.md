@@ -76,8 +76,8 @@ group feature.
 | `Spake2P256` | `spake2` + `p256` | SPAKE2, P-256 + SHA-256 |
 | `Spake2PlusRistretto255` | `spake2plus` + `ristretto255` | SPAKE2+, Ristretto255 + SHA-512 |
 | `Spake2PlusP256` | `spake2plus` + `p256` | SPAKE2+, P-256 + SHA-256 |
-| `OpaqueRistretto255` | `opaque` + `ristretto255` | OPAQUE, Ristretto255 + SHA-512, **identity KSF** |
-| `OpaqueP256` | `opaque` + `p256` | OPAQUE, P-256 + SHA-256, **identity KSF** |
+| `OpaqueRistretto255Unstretched` | `opaque` + `ristretto255` | OPAQUE, Ristretto255 + SHA-512, **no key stretching** |
+| `OpaqueP256Unstretched` | `opaque` + `p256` | OPAQUE, P-256 + SHA-256, **no key stretching** |
 | `OpaqueRistretto255Argon2` | `opaque` + `ristretto255` + `argon2` | OPAQUE, Ristretto255 + SHA-512 + Argon2id |
 | `OpaqueP256Argon2` | `opaque` + `p256` + `argon2` | OPAQUE, P-256 + SHA-256 + Argon2id |
 
@@ -85,7 +85,7 @@ group feature.
 suites. No standard defines them, so they only work with pakery on both sides.
 Their documentation says how they differ.
 
-The two identity-KSF OPAQUE suites apply **no password hardening** and exist
+The two `Unstretched` OPAQUE suites apply **no password hardening** and exist
 for testing and for matching RFC 9807 test vectors. Production deployments
 want one of the Argon2id suites, which stretch to their own `Nh` without
 being paired with anything.

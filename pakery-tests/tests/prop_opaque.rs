@@ -1,6 +1,7 @@
 //! Property-based self-play tests for OPAQUE (RFC 9807).
 //!
-//! Suites: `OpaqueRistretto255` (always) and `OpaqueP256` (feature `p256`).
+//! Suites: `OpaqueRistretto255Unstretched` (always) and `OpaqueP256Unstretched`
+//! (feature `p256`).
 //! Both use the identity KSF, so property runs stay fast (no Argon2). All
 //! randomness is driven through a `ChaCha20Rng` seeded from a
 //! proptest-generated `u64`.
@@ -564,6 +565,6 @@ macro_rules! opaque_props {
     };
 }
 
-opaque_props!(ristretto255, pakery_crypto::OpaqueRistretto255);
+opaque_props!(ristretto255, pakery_crypto::OpaqueRistretto255Unstretched);
 #[cfg(feature = "p256")]
-opaque_props!(p256, pakery_crypto::OpaqueP256);
+opaque_props!(p256, pakery_crypto::OpaqueP256Unstretched);
