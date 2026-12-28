@@ -65,9 +65,9 @@ jobs:
   # The only job that gets a token for crates.io. No token is stored: each of the
   # six crates names this repository, this workflow and this environment as its
   # trusted publisher, and crates.io gives the job a token for them that lasts
-  # half an hour. The job compiles nothing, and its one third-party action is
-  # named by commit: whatever runs here could take the token along. The runner's
-  # own cargo is enough to pack and upload.
+  # half an hour. The job compiles nothing, and both its actions are named by
+  # commit: whatever runs here could take the token along. The runner's own
+  # cargo is enough to pack and upload.
   publish:
     name: Publish to crates.io
     needs: [ci, ct, audit, fuzz, package]
@@ -77,7 +77,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The token is for the crates whose settings name this workflow. With none
       # of them, crates.io refuses here. A single crate that is missing fails at
       # its own upload: correct its settings and re-run the job. The action
