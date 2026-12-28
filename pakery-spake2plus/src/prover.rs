@@ -31,6 +31,7 @@ pub struct ProverState<C: Spake2PlusCiphersuite> {
 
 /// Output returned by the Prover after verifying confirmV.
 #[derive(Zeroize, ZeroizeOnDrop)]
+#[non_exhaustive]
 pub struct ProverOutput {
     /// The shared session key.
     #[zeroize(skip)]

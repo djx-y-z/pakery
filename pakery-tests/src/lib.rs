@@ -1,8 +1,9 @@
 //! Integration tests for the pakery crates. The tests are in `tests/`.
 //!
 //! The library holds what no test binary can check: that a suite which declares
-//! a wrong length does not build. Each such example stands next to one that does
-//! build and that differs from it only in the numbers.
+//! a wrong length does not build, and neither does code that would break if the
+//! output of a run gained a field. Each such example stands next to one that does
+//! build and that differs from it only in the numbers, or in a `..`.
 
 use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_crypto::{
@@ -186,3 +187,37 @@ pub fn spake2plus_run<const LEN: usize, const NH: usize>() {
     let output = prover.finish(&share_v, &confirm_v).unwrap();
     verifier.finish(&output.confirm_p).unwrap();
 }
+
+/// The output of a run can gain a field in any release, so code that takes one
+/// apart has to end with `..`.
+///
+/// ```
+/// fn cpace(o: &pakery_cpace::CpaceOutput) {
+///     let pakery_cpace::CpaceOutput { isk: _, session_id: _, .. } = o;
+/// }
+/// fn prover(o: &pakery_spake2plus::ProverOutput) {
+///     let pakery_spake2plus::ProverOutput { session_key: _, confirm_p: _, .. } = o;
+/// }
+/// fn verifier(o: &pakery_spake2plus::Spake2PlusOutput) {
+///     let pakery_spake2plus::Spake2PlusOutput { session_key: _, .. } = o;
+/// }
+/// ```
+///
+/// Without it none of the three builds:
+///
+/// ```compile_fail,E0638
+/// fn cpace(o: &pakery_cpace::CpaceOutput) {
+///     let pakery_cpace::CpaceOutput { isk: _, session_id: _ } = o;
+/// }
+/// ```
+/// ```compile_fail,E0638
+/// fn prover(o: &pakery_spake2plus::ProverOutput) {
+///     let pakery_spake2plus::ProverOutput { session_key: _, confirm_p: _ } = o;
+/// }
+/// ```
+/// ```compile_fail,E0638
+/// fn verifier(o: &pakery_spake2plus::Spake2PlusOutput) {
+///     let pakery_spake2plus::Spake2PlusOutput { session_key: _ } = o;
+/// }
+/// ```
+pub mod outputs {}

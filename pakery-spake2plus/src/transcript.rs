@@ -11,6 +11,7 @@ use crate::error::Spake2PlusError;
 
 /// Output of a completed SPAKE2+ protocol run.
 #[derive(Zeroize, ZeroizeOnDrop)]
+#[non_exhaustive]
 pub struct Spake2PlusOutput {
     /// The shared session key (K_shared).
     #[zeroize(skip)]

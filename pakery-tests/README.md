@@ -11,7 +11,7 @@ vectors, property-based tests, and differential testing. Not published.
 | OPAQUE logins for an unknown client: RFC fake vectors, equal work | `opaque_unknown_client.rs` | yes (`p256` feature for the P-256 suite) |
 | Negative vectors (official CPace + home-grown sweep) | `negative_vectors.rs`, `cpace*_vectors.rs`, `vectors/negative_vectors.json` | yes |
 | Property-based tests (proptest) | `prop_*.rs` | yes |
-| OPAQUE, SPAKE2 and SPAKE2+ suites that must not build | `compile_fail` examples in `src/lib.rs` | yes |
+| What must not build: a suite with a wrong length (OPAQUE, SPAKE2, SPAKE2+), and code that would break if the output of a run gained a field | `compile_fail` examples in `src/lib.rs` | yes |
 | Differential testing vs opaque-ke | `differential_opaque.rs` | no — `differential` feature |
 | Differential testing vs voprf (RFC 9497 VOPRF / POPRF) | `differential_voprf.rs` | no — `differential` feature |
 | Constant-time harness (ctgrind) | `ct_flows.rs` | no — `__ctgrind` feature |

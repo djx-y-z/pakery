@@ -16,7 +16,8 @@ use pakery_core::SharedSecret;
 /// This type intentionally does NOT derive `ZeroizeOnDrop`: `isk`
 /// already self-zeroizes via [`SharedSecret`]'s impl, and `session_id`
 /// is public bytes (not secret material — it's typically exchanged or
-/// logged). Pattern destructure is permitted.
+/// logged). Pattern destructure is permitted, with a `..` at the end.
+#[non_exhaustive]
 pub struct CpaceOutput {
     /// The intermediate session key.
     pub isk: SharedSecret,
