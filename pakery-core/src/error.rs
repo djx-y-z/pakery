@@ -4,6 +4,7 @@ use core::fmt;
 
 /// Errors that can occur during PAKE protocol execution.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum PakeError {
     /// A received point could not be decoded as a valid group element.
     InvalidPoint,

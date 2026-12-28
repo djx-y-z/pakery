@@ -4,6 +4,7 @@ use core::fmt;
 
 /// Errors that can occur during CPace protocol execution.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum CpaceError {
     /// A received point could not be decoded as a valid group element, or is
     /// the share this party sent.

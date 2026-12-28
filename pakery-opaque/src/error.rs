@@ -18,6 +18,7 @@ use core::fmt;
 /// [`EnvelopeRecoveryError`]: OpaqueError::EnvelopeRecoveryError
 /// [`InvalidMac`]: OpaqueError::InvalidMac
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum OpaqueError {
     /// The server's MAC did not verify during login.
     ServerAuthenticationError,
@@ -63,6 +64,8 @@ impl From<pakery_core::PakeError> for OpaqueError {
                 OpaqueError::DeserializationError
             }
             pakery_core::PakeError::ProtocolError(msg) => OpaqueError::InternalError(msg),
+            // A variant that a later pakery-core has.
+            _ => OpaqueError::InternalError("unknown error"),
         }
     }
 }

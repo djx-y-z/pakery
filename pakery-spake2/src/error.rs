@@ -4,6 +4,7 @@ use core::fmt;
 
 /// Errors that can occur during SPAKE2 protocol execution.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Spake2Error {
     /// A received point could not be decoded as a valid group element.
     InvalidPoint,
@@ -36,6 +37,8 @@ impl From<pakery_core::PakeError> for Spake2Error {
             pakery_core::PakeError::IdentityPoint => Spake2Error::IdentityPoint,
             pakery_core::PakeError::ProtocolError(msg) => Spake2Error::InternalError(msg),
             pakery_core::PakeError::InvalidInput(msg) => Spake2Error::InternalError(msg),
+            // A variant that a later pakery-core has.
+            _ => Spake2Error::InternalError("unknown error"),
         }
     }
 }
