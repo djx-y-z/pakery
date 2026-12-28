@@ -14,8 +14,8 @@ It also implements the verifiable modes of RFC 9497 — VOPRF and POPRF — as s
 
 ```toml
 [dependencies]
-pakery-cpace = "0.6"
-pakery-crypto = { version = "0.6", features = ["ristretto255"] }
+pakery-cpace = "0.7"
+pakery-crypto = { version = "0.7", features = ["ristretto255"] }
 ```
 
 ## Available types
@@ -134,7 +134,7 @@ suites, as standalone types that exchange bytes only:
 
 ```toml
 [dependencies]
-pakery-crypto = "0.6.1"
+pakery-crypto = "0.7"
 # The example draws randomness from the OS; pakery-crypto itself only takes a
 # `rand_core::CryptoRng` and depends on no RNG.
 getrandom = { version = "0.4", features = ["sys_rng"] }

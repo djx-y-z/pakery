@@ -14,9 +14,9 @@ OPAQUE is an augmented (asymmetric) PAKE: the server stores a password verifier 
 
 ```toml
 [dependencies]
-pakery-opaque = "0.6"
-pakery-core = "0.6"
-pakery-crypto = { version = "0.6", features = ["ristretto255"] }
+pakery-opaque = "0.7"
+pakery-core = "0.7"
+pakery-crypto = { version = "0.7", features = ["ristretto255"] }
 # pakery's RNG bound is `rand_core::CryptoRng`, but rand_core 0.10 ships no
 # generator of its own: when it dropped its Cargo features it dropped the
 # OS-backed `OsRng` with them, and that generator now lives in getrandom as

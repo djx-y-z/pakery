@@ -20,8 +20,8 @@ them the server does not store the password or anything that is as good as it.
 
 ```toml
 [dependencies]
-pakery-cpace = "0.6"
-pakery-crypto = { version = "0.6", features = ["ristretto255"] }
+pakery-cpace = "0.7"
+pakery-crypto = { version = "0.7", features = ["ristretto255"] }
 # pakery's RNG bound is `rand_core::CryptoRng`, but rand_core 0.10 ships no
 # generator of its own: when it dropped its Cargo features it dropped the
 # OS-backed `OsRng` with them, and that generator now lives in getrandom as

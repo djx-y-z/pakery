@@ -1,3 +1,161 @@
+## [0.7.0] - 2026-12-28
+
+Breaking release. A SPAKE2 session key can no longer be used without checking the peer's confirmation MAC: such code does not compile. An OPAQUE server gets a step that checks a client's record before it is stored, and a login takes the type that this step returns. The two OPAQUE suites that do not stretch the password have names that say so. The protocol crates wipe the group elements they hold, the errors of OPAQUE and SPAKE2+ show whether the peer sent a bad message or this side made the mistake, and a new kind of error no longer needs a breaking release.
+
+**No wire format changes, and no client has to register again.** With the suites in `pakery-crypto`, every message, key and stored OPAQUE record has the same bytes as in `0.6.3`: the RFC vectors pass unchanged, and given the same random numbers both versions produce the same output in every protocol and suite. The exceptions are suites of your own: a CPace suite whose `HASH_BLOCK_SIZE` is not the block size of its hash, an OPAQUE suite whose `NOK` is not 32, a SPAKE2 or SPAKE2+ suite whose `NH` is shorter than its hash, and a SPAKE2 suite with a hash of less than 32 bytes. The guide and the entries below say what changes for them.
+
+None of the changes fixes a known attack. Under the workspace's lockstep versioning all six crates are republished at `0.7.0`.
+
+### Moving from 0.6
+
+Move all the pakery crates you use to `0.7` together, because they share the traits of `pakery-core`.
+
+Code that uses CPace or SPAKE2+ with the suites in `pakery-crypto` needs no change, unless it does one of these:
+
+- It matches every variant of an error enum.
+- It builds a `CpaceOutput`, a `ProverOutput` or a `Spake2PlusOutput` itself, or takes one apart with a pattern that has no `..`.
+- It calls a function that now returns its result in `Zeroizing`: `calculate_generator`, `generator_string` or `scalar_to_bytes`.
+- It recognizes a damaged `L` in a SPAKE2+ server's storage by the error `InvalidPoint` or `IdentityPoint`. It is `InvalidInput` now.
+
+A SPAKE2+ server can now read its stored `w0` back with `scalar_from_bytes`. The bytes are those of `0.6`, and code that reads them with `scalar_from_wide_bytes` still works.
+
+**SPAKE2.** `finish` returns a value that shows only the MAC to send. Its `confirm` checks the peer's MAC and gives out the session key:
+
+```rust
+// 0.6
+let output = state.finish(&peer_share)?;
+send(&output.confirmation_mac);
+output.verify_peer_confirmation(&peer_mac)?;
+let key = output.into_session_key();
+
+// 0.7
+let pending = state.finish(&peer_share)?;
+send(pending.confirmation_mac());
+let key = pending.confirm(&peer_mac)?;
+```
+
+This is party A. Party B copies its MAC out of `pending`, and sends it only after `confirm` has accepted A's MAC (RFC 9382 Section 3.1).
+
+An application that did not exchange the MACs has to start doing it. Without them neither side knows whether the passwords were the same. Change both sides together, even if only the order of the MACs changes: otherwise each side may wait for the other's MAC.
+
+**OPAQUE suites of your own: look at `NOK` before you move the server.** If it is not 32, `0.7` derives other OPRF keys, and no record that `0.6` made with the suite opens any more. The program builds and the records load, but the right password fails like a wrong one, or every login gives an error if your `Oprf::derive_key` takes only 32 bytes. If `NOK` is larger than 32 and the suite's `Kdf` is HKDF, you can keep the old records: let `derive_key` use only the first 32 bytes of the seed, the ones that `0.6` gave it. Otherwise every client has to register again, and it cannot log in to `0.7` first to show who it is. So let each client log in while the server still runs `0.6`. There it decrypts what its export key protects, and the server gives it a token that allows the new registration. If you have moved already, go back to `0.6`: the old records open there, but not those made since.
+
+**OPAQUE, the names of two suites.** `OpaqueRistretto255` is `OpaqueRistretto255Unstretched` now, and `OpaqueP256` is `OpaqueP256Unstretched`. Only the names have changed. Use the new name in the client's program and in the server's. The compiler may suggest an `Argon2` suite instead, or a suite of another protocol. Do not take it. In the client, the right password would fail like a wrong one. In the server, every login would still work, and nothing would stretch the password: only the client does that, and the server cannot see how. To move to a suite that stretches the password, every client has to register again. The documentation of `pakery-opaque` says how to go about it, and what to do about the export key.
+
+**OPAQUE, when a client registers.** The client's `serialize` returns the record in `Zeroizing<Vec<u8>>`, which can be sent as before; `to_vec` makes a plain `Vec<u8>`. The server checks the record it receives and stores the result:
+
+```rust
+// 0.6
+let record = RegistrationRecord::deserialize::<Suite>(&message)?;
+store(&record.serialize());
+
+// 0.7
+let message = RegistrationRecord::deserialize::<Suite>(&message)?;
+let record = ServerRegistration::<Suite>::finish(message)?;
+store(&record.serialize());
+```
+
+The compiler does not ask for this step. A server without it still builds, and stores records that nobody has checked.
+
+**OPAQUE, when a client logs in.** The server reads the record back with `ClientRecord::restore`:
+
+```rust
+// 0.6
+let record = RegistrationRecord::deserialize::<Suite>(&stored)?;
+let (ke2, state) = ServerLogin::<Suite>::start(&setup, &record, /* as before */)?;
+
+// 0.7
+let record = ClientRecord::<Suite>::restore(&stored)?;
+let (ke2, state) = ServerLogin::<Suite>::start(&setup, &record, /* as before */)?;
+```
+
+`restore` returns `InvalidInput` if the stored record has the wrong length: it is damaged, or belongs to a suite with other lengths. `start` returns it if the record's public key is not a valid one, and also if `context` or an identity is longer than 65,535 bytes, so check those lengths first. Log the error, and answer with `start_fake`, as for an unknown client: an error would show that the client exists. Repair a damaged record, and do not delete it: the client's export key would be lost. Other damage gives no error, the login only fails.
+
+Records that `0.6` stored load as they are. If you keep the fields of a record apart, in columns of a database for example, make a `RegistrationRecord` of them and pass its `serialize()` to `restore`. `restore` does not check the client's public key. To check the old records too, pass each through `ServerRegistration::finish` once. If it refuses one, take that record from a backup. If no copy is good, the client has to register again, and gets another export key.
+
+A server that keeps `RegistrationRecord` values in memory also passes each of them through `ServerRegistration::finish` once, and keeps the results. It must not do that at each login: the check takes time that the answer to an unknown client does not take. The fields of a `ClientRecord` are private; `client_public_key()` returns the client's public key.
+
+**OPAQUE, when there is no such client.** `start_fake` returns a login state as well, which refuses every KE3. Go on as with any other client:
+
+```rust
+// 0.6
+let ke2 = ServerLogin::<Suite>::start_fake(&setup, /* as before */)?;
+
+// 0.7
+let (ke2, state) = ServerLogin::<Suite>::start_fake(&setup, /* as before */)?;
+```
+
+**Errors.** A `match` over all variants of `PakeError`, `CpaceError`, `Spake2Error`, `Spake2PlusError` or `OpaqueError` needs a `_` arm, and an arm for `OpaqueError::InvalidMac` must be removed. OPAQUE code that recognized a bad message from the other side by `OpaqueError::InvalidInput` has to look for `DeserializationError`, on the server and on the client. `InvalidInput` now means that the mistake is on this side, such as a stored record that has the wrong length or an invalid public key. SPAKE2+ has a new `InvalidInput` for the same: the server gets it if the `L` that it stored is damaged.
+
+**Groups, hashes and suites of your own.** The compiler asks for these:
+
+- `CpaceGroup` needs `Zeroize`, which can be derived if the parts of your element type have it.
+- `CpaceGroup::scalar_to_bytes` returns `Zeroizing<Vec<u8>>`. The new `scalar_from_bytes` reads those bytes back, and has to refuse everything else, including zero.
+- `DhGroup` needs `validate_public_key`, which has to accept exactly the keys that `diffie_hellman` accepts.
+- `Hash` needs `BLOCK_SIZE`, the size of its input block in bytes: 64 for SHA-256, 128 for SHA-512, 136 for SHAKE-256. A CPace suite has no `HASH_BLOCK_SIZE` any more. If that number was not the block size of the hash, the suite gets other generators, and both sides have to change together.
+- The `NH` of a SPAKE2 or SPAKE2+ suite has to be the length of its hash, and SPAKE2's hash has to have at least 32 bytes. `cargo build` reports this, but only for code that runs the protocol with the suite. `cargo check` never does.
+
+It does not ask for these:
+
+- `CpaceGroup::from_bytes`, `DhGroup` and `Oprf` have to report a bad element from the peer as `PakeError::InvalidPoint` or `IdentityPoint`.
+- OPAQUE gives `Oprf::derive_key` a seed of `NOK` bytes. It gave 32 before, whatever `NOK` was.
+
+### Changed
+
+- **Breaking: SPAKE2 gives out the session key only for the peer's confirmation MAC.** `finish` also succeeds when the passwords differ, and the key was in a public field, so an application that forgot the check saw nothing wrong. RFC 9382 Section 3.1 does not let a party consider the protocol complete before it has verified that MAC. `Spake2Unconfirmed` replaces `Spake2Output`, also as the result of `transcript::derive_key_schedule`; `verify_peer_confirmation`, `into_session_key` and `into_confirmation_mac` are gone. In SPAKE2+ and OPAQUE the key was behind the check already.
+- **Breaking: an OPAQUE server checks a client's record before it stores it.** RFC 9807 Section 5 has both parties validate each other's public key before they use it. The server had no step for that, so a bad key came to light at a login, as an error. `ServerRegistration::finish` checks the key and the lengths and returns a `ClientRecord`, the only type that `ServerLogin::start` takes. `ClientRecord::restore` checks nothing but the length, on purpose: checking the key at every login would take time that the answer to an unknown client does not take, and the difference would tell which clients exist.
+- **Breaking: `ServerLogin::start_fake` returns the login state** next to KE2. An application had to refuse the KE3 of an unknown client by itself, and could do it in a way that showed that the client does not exist.
+- **Breaking: `CpaceGroup` requires `Zeroize`**, and CPace, SPAKE2 and SPAKE2+ wipe every group element they compute. Whoever finds CPace's generator in memory can guess the password offline, and so can whoever finds M or N multiplied by the password scalar of SPAKE2 or SPAKE2+. `generator::calculate_generator` returns the generator in `Zeroizing`. `P256Group` and `Ristretto255Group` also wipe themselves on drop.
+- **`pakery-crypto` wipes the points behind the elements it sends**: public keys, and the blinded elements, evaluated elements and proofs of the OPRF, VOPRF and POPRF. Their encodings are public, but the coordinates of a point in memory show how it was computed.
+- **Breaking: `DhGroup` has a function that checks a public key**, `validate_public_key`. It has to accept exactly the keys that `diffie_hellman` accepts. An OPAQUE client checks the server's key with it when it registers, and saves the scalar multiplication that the check used to cost.
+- **Breaking: a bad element from the peer has an error of its own.** `pakery-crypto` reported it as `PakeError::InvalidInput`, the error for a bad argument of the caller, and OPAQUE passed that on; the identity as a ristretto255 public key was an `OpaqueError::InternalError`. It is `InvalidPoint` now, or `IdentityPoint` for the identity, and OPAQUE reports both as `DeserializationError`, which becomes `ProtocolError` when it is turned back into a `PakeError`. A bad key of one's own stays `InvalidInput`, now also a zero key in `diffie_hellman`. `CpaceGroup::from_bytes`, `DhGroup` and `Oprf` document this as their contract.
+- **Breaking: damage in what a server stored has an error of its own.** SPAKE2+'s `Verifier::start` reported a damaged `L` like a bad share from the client, as `InvalidPoint` or `IdentityPoint`. It is the new `Spake2PlusError::InvalidInput` now. A stored OPAQUE record of the wrong length was a `DeserializationError`, like a bad message, and is `OpaqueError::InvalidInput` now.
+- **Breaking: the OPAQUE suites that do not stretch the password say so.** `OpaqueRistretto255` and `OpaqueP256` are called `OpaqueRistretto255Unstretched` and `OpaqueP256Unstretched`. They are for tests: nothing makes a guess expensive for whoever steals a record and the server's secrets. The old names looked like the default ones.
+- **Breaking: a hash states its block size**, as `Hash::BLOCK_SIZE`. CPace pads the password to that size. Every CPace suite stated it itself, as `HASH_BLOCK_SIZE`, and nothing compared the two. A suite with a wrong number agreed with no peer that follows the draft. With the right one it gets other generators, so both sides have to change together.
+- **Breaking: five functions return their secret in `Zeroizing`**: `CpaceGroup::scalar_to_bytes`, CPace's `generator::generator_string`, and `serialize` of OPAQUE's `RegistrationRecord`, `Envelope` and `CredentialResponse`. They returned a plain `Vec<u8>`, and the caller had to wipe it.
+- **Breaking: the five error enums are `#[non_exhaustive]`**, as `VoprfError` has been from the start. So are CPace's `CpaceOutput` and SPAKE2+'s `ProverOutput` and `Spake2PlusOutput`: a later release can add a variant or a field without breaking code.
+- **Breaking: a SPAKE2 or SPAKE2+ suite has to use its whole hash.** One with an `NH` below the length of its hash compiled, used only part of the digest, and agreed with no peer that follows RFC 9382 or RFC 9383. It is a build error now. With the right `NH` the MACs and keys of such a suite are other ones, so both sides have to change together. SPAKE2 also refuses a hash of less than 32 bytes (RFC 9382 Section 3.2).
+
+### Added
+
+- **`ClientRecord::fake`** creates the record of a client that does not exist. RFC 9807 Section 6.3.2.2 recommends to store one among the real ones, so that looking up an unknown client takes as long as looking up a registered one. It goes to `ServerLogin::start` with the `credential_id` that the client would have if it were registered, never with one that all unknown clients share. `start_fake` needs no such record; the server's setup holds one for it.
+- **`CpaceGroup::scalar_from_bytes`** reads back what `scalar_to_bytes` wrote. A SPAKE2+ server needs it for the `w0` it stored. There was only `scalar_from_wide_bytes`, which takes 64 bytes, so the server had to add 32 zero bytes itself, in front for P-256 and at the end for ristretto255. The new function refuses what `scalar_to_bytes` cannot have written, and zero.
+
+### Removed
+
+- **Breaking: `OpaqueError::InvalidMac`.** Nothing returned it.
+- **Breaking: `SPAKE2_S_COMPRESSED`.** It was meant for the symmetric variant of SPAKE2, which is not implemented here, and it was not the point that RFC 9382 Section 5 derives for that variant.
+
+### Fixed
+
+- **Breaking (behaviour): an OPRF key is derived from `Nok` bytes**, as RFC 9807 Sections 5.2.2 and 6.3.2.2 say. `derive_oprf_key` used `Nseed`. Both are 32 in every suite of `pakery-crypto`, where nothing changes. An OPAQUE suite of your own whose `NOK` is not 32 gets other OPRF keys. Once the server runs `0.7`, the records that `0.6` made with it no longer open, whichever version the client runs. "Moving from 0.6" says what to do.
+- **OPAQUE's client wipes all it computed from an envelope**, also when the envelope cannot be opened, as RFC 9807 Section 4.1.3 requires.
+- **Every build profile keeps the whole wipe of a ristretto255 element.** An optimization barrier follows it.
+- **The state of a VOPRF or POPRF client wipes every element in it**, with `zeroize()` and on drop.
+- **An OPAQUE `ServerSetup` can be cloned.** Its `Clone` asked for a suite that is `Clone` itself, and none in `pakery-crypto` is.
+
+### Fixed (documentation)
+
+- The README says which protocol is for logging users in to a server: OPAQUE or SPAKE2+, not CPace or SPAKE2.
+- What an application has to do itself has more entries. For CPace, SPAKE2 and SPAKE2+: every run is a guess, also one that ends early. For SPAKE2: A sends its confirmation MAC first, and the example does it that way. For SPAKE2+: what the server may store, how it reads that back, and how to register. For OPAQUE: the key stretching function, the identities and `context`, which all have to stay the same between registration and login or on both sides, and that each registration gives another export key.
+- `CpaceP256` lists everything in which it differs from the draft's P-256 suite. SPAKE2's and SPAKE2+'s suite traits say what M and N have to be, and OPAQUE's what its MAC and its key stretching function have to be.
+- Several references to sections of the RFCs were wrong.
+- Each protocol crate says how an application can clear the stack, where the compiler can leave copies of a secret, and the repository's README says how much stack a protocol step uses.
+- `SECURITY.md` says which advisories get an entry in the RustSec database.
+
+### Notes
+
+- **What is still left unwiped.** Wiping is best effort, as `SECURITY.md` says. Among what is left are copies on the stack and what the curve, hash and MAC crates hold themselves.
+- **Supersedes a sentence in the `0.6.3` notes.** They said that curve25519-dalek 4.x, which `0.1.0` to `0.2.1` use, has no fixed release. It has one: 4.1.4 fixes [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620), although the advisory names only 5.1.0 and later as patched. `cargo update -p curve25519-dalek` takes a build of those versions to it. The released `0.6.3` entry is deliberately **not** edited in place, for the reason the `0.4.0` supersede note gives. Its two advisories, published after it was written, are [GHSA-7m57-549h-f2jw](https://github.com/djx-y-z/pakery/security/advisories/GHSA-7m57-549h-f2jw) for CPace and [GHSA-mhm2-8hvf-x7gm](https://github.com/djx-y-z/pakery/security/advisories/GHSA-mhm2-8hvf-x7gm) for OPAQUE.
+- Since `0.6.3`, the repository has also gained the following. None of it is shipped code.
+  - A release gets a short-lived token through crates.io's trusted publishing. No token is stored any more.
+  - What the scheduled fuzz run finds is encrypted for the maintainer. It was public before, although it can be a vulnerability.
+  - The job that measures timing builds code from crates.io, and can only read now. Another one opens the issue for a bad measurement, or for one that did not get to its end.
+  - The test that an unknown client costs an OPAQUE server the same work as a registered one counts reading the stored record back.
+  - The negative vectors check the exact error for every bad element, in both groups and in every OPAQUE step.
+  - The RFC vectors run on the suites that `pakery-crypto` ships, not on copies of them in the tests. The suites that have no vectors are compared with the output of `0.6.3`, and for each length that an OPAQUE suite declares, an example shows that a wrong value does not build.
+  - The mutation job of a pull request turns red if a changed line has a surviving mutant, also when another mutant timed out. The audit fails on a yanked crate too, and in the weekly run also on an advisory that some issue or pull request already names.
+
 ## [0.6.3] - 2026-12-27
 
 Security and hardening release. It requires curve25519-dalek 5.1, the first release fixed for RUSTSEC-2026-0620; makes OPAQUE's `ServerLogin::start_fake`, the answer for a client that does not exist, do the same work as `ServerLogin::start`, which it used to exceed by a measurable amount; makes CPace refuse a party's own share sent back to it; wipes copies of the password, of the shared secrets and of secret scalars that CPace, SPAKE2 and SPAKE2+ left in freed memory; adds `ServerSetup::restore`, with which an OPAQUE server gets its setup back after a restart; and lets `pakery-crypto`'s ready-made PAKE suites build without `std`.
