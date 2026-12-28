@@ -284,11 +284,22 @@ FEATURES_README = """\
 """
 
 
+# The root README is checked separately, for features common to every protocol
+# crate.
+ROOT_README = """\
+# Fixture workspace
+
+## Features
+
+| Feature | Description |
+|---|---|
+| `std` (default) | standard library support |
+"""
+
+
 def _features_fixture(repo: Path, manifest: str, readme: str) -> None:
     (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
-    # The root README is checked separately, for features common to every
-    # protocol crate. It carries no features section here, so it is silent.
-    (repo / "README.md").write_text("# Fixture workspace\n")
+    (repo / "README.md").write_text(ROOT_README)
     crate = repo / "fixture-crate"
     crate.mkdir()
     (crate / "Cargo.toml").write_text(manifest)
@@ -309,6 +320,12 @@ def case_feature_undocumented(repo: Path) -> None:
         FEATURES_MANIFEST + "newthing = []\n",
         FEATURES_README,
     )
+
+
+def case_root_heading_reworded(repo: Path) -> None:
+    _features_fixture(repo, FEATURES_MANIFEST, FEATURES_README)
+    readme = ROOT_README.replace("## Features", "## Common features")
+    (repo / "README.md").write_text(readme + "| `phantom` | declared nowhere |\n")
 
 
 def case_default_annotation_wrong(repo: Path) -> None:
@@ -408,6 +425,12 @@ def case_snippet_elsewhere(repo: Path) -> None:
     (repo / "Cargo.toml").write_text(ROOT_MANIFEST)
     (repo / "docs").mkdir()
     (repo / "docs" / "GUIDE.md").write_text(READ_SNIPPETS["dev-table"])
+
+
+def case_snippet_in_build_output(repo: Path) -> None:
+    case_snippet_elsewhere(repo)
+    (repo / "target").mkdir()
+    shutil.move(repo / "docs", repo / "target" / "docs")
 
 
 def case_msrv_prose(sentence: str):
@@ -526,6 +549,21 @@ def run_versions(mod, repo: Path, target: Path) -> None:
     mod.check_versions()
 
 
+def below_target(run):
+    """The same on a checkout that itself lies in a folder called `target`."""
+
+    def moved(mod, repo: Path, target: Path) -> None:
+        checkout = repo / "target" / "checkout"
+        content = list(repo.iterdir())
+        checkout.mkdir(parents=True)
+        for entry in content:
+            shutil.move(entry, checkout / entry.name)
+        mod.REPO = checkout
+        run(mod, checkout, target)
+
+    return moved
+
+
 def run_docsrs(mod, repo: Path, target: Path) -> None:
     # Absent in versions that predate the check: that is the "not detected"
     # state for this case, not an error in the harness.
@@ -629,6 +667,15 @@ CASES = [
         "guard",
     ),
     (
+        "root-features-heading-reworded",
+        "without a heading that the checker knows, the root README's table is "
+        "not read, and a feature in it that no crate has goes unnoticed",
+        case_root_heading_reworded,
+        run_features,
+        "has no table of common features",
+        "fix",
+    ),
+    (
         "default-annotation-wrong",
         "a README marking a feature (default) that `default = [...]` omits",
         case_default_annotation_wrong,
@@ -672,6 +719,30 @@ CASES = [
         case_snippet_elsewhere,
         run_versions,
         "docs/GUIDE.md",
+        "guard",
+    ),
+    (
+        "stale-version-in-a-checkout-below-target",
+        "a folder above the checkout that is called `target` hides every file",
+        case_snippet_elsewhere,
+        below_target(run_versions),
+        "docs/GUIDE.md",
+        "fix",
+    ),
+    (
+        "broken-example-in-a-checkout-below-target",
+        "the same for the examples",
+        case_own_main,
+        below_target(run_examples),
+        "does not build/run",
+        "fix",
+    ),
+    (
+        "stale-version-in-build-output",
+        "Markdown in the workspace's own `target` must NOT be reported",
+        case_snippet_in_build_output,
+        run_versions,
+        None,
         "guard",
     ),
     *(

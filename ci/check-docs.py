@@ -243,7 +243,10 @@ def check_features() -> None:
     common = set.intersection(
         *(set(manifest_features(c)) - {"default"} for c in PROTOCOL_CRATES)
     )
-    for name, (_is_default, line) in documented_features(root).items():
+    listed = documented_features(root)
+    if not listed:
+        fail("README.md", "has no table of common features that this script can find")
+    for name, (_is_default, line) in listed.items():
         if name not in common:
             fail(
                 f"README.md:{line}",
@@ -325,9 +328,9 @@ def check_versions() -> None:
         # quote the version requirements and MSRV that were current then, and
         # rewriting them to match today's workspace would be the opposite of
         # accurate. Every other Markdown file describes the present.
-        if "target" in md.parts or md.name == "CHANGELOG.md":
-            continue
         rel = md.relative_to(REPO)
+        if "target" in rel.parts or md.name == "CHANGELOG.md":
+            continue
         text = md.read_text()
         for lang, _flags, start, body in fenced_blocks(text):
             if lang != "toml":
@@ -434,9 +437,9 @@ def check_examples(target_dir: Path, verbose: bool) -> None:
     env = dict(os.environ, CARGO_TARGET_DIR=str(target_dir / "shared"))
 
     for md in sorted(REPO.rglob("README.md")):
-        if "target" in md.parts:
-            continue
         rel = md.relative_to(REPO)
+        if "target" in rel.parts:
+            continue
         for start, dep_block, code in example_units(md):
             name = re.sub(r"[^a-z0-9]+", "_", str(rel).lower()) + f"_{start}"
             if dep_block is None:
