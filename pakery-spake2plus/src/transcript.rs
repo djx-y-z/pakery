@@ -67,8 +67,13 @@ pub(crate) fn derive_key_schedule<C: Spake2PlusCiphersuite>(
     share_p: &[u8],
     share_v: &[u8],
 ) -> Result<KeySchedule, Spake2PlusError> {
-    // Step 1: K_main = Hash(TT)
-    const { assert!(<C::Hash as pakery_core::crypto::Hash>::OUTPUT_SIZE >= C::NH) };
+    // Step 1: K_main = Hash(TT), the whole digest
+    const {
+        assert!(
+            <C::Hash as Hash>::OUTPUT_SIZE == C::NH,
+            "Spake2PlusCiphersuite::NH must equal Hash::OUTPUT_SIZE"
+        )
+    };
     let k_main = Zeroizing::new(C::Hash::digest(tt));
 
     // Step 2: PRK = KDF.extract(salt=[], ikm=K_main)

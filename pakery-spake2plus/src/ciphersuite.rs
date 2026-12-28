@@ -14,6 +14,9 @@ pub trait Spake2PlusCiphersuite: Sized + 'static {
     type Mac: Mac;
 
     /// Hash output length in bytes (e.g. 64 for SHA-512).
+    ///
+    /// It has to be [`Hash::OUTPUT_SIZE`], because K_main is the whole digest (RFC
+    /// 9383 Section 3.4). A suite with any other value does not build.
     const NH: usize;
     /// Pre-computed M point (compressed).
     const M_BYTES: &'static [u8];

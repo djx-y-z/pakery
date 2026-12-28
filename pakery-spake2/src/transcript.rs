@@ -71,8 +71,19 @@ pub fn derive_key_schedule<C: Spake2Ciphersuite>(
     aad: &[u8],
     is_party_a: bool,
 ) -> Result<Spake2Unconfirmed, Spake2Error> {
-    // Step 1: Hash(TT) → Ke || Ka
-    const { assert!(<C::Hash as pakery_core::crypto::Hash>::OUTPUT_SIZE >= C::NH) };
+    // Step 1: Hash(TT) → Ke || Ka, the two halves of the whole digest
+    const {
+        assert!(
+            <C::Hash as Hash>::OUTPUT_SIZE == C::NH,
+            "Spake2Ciphersuite::NH must equal Hash::OUTPUT_SIZE"
+        )
+    };
+    const {
+        assert!(
+            C::NH >= 32,
+            "Spake2Ciphersuite::NH must be at least 32 (RFC 9382 Section 3.2)"
+        )
+    };
     let hash_tt = Zeroizing::new(C::Hash::digest(tt));
     let half = C::NH / 2;
     let ke = &hash_tt[..half];
