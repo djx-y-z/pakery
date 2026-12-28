@@ -3,13 +3,23 @@
 use alloc::vec::Vec;
 
 use p256::elliptic_curve::ff::Field;
-use p256::ProjectivePoint;
+use p256::{ProjectivePoint, Scalar};
 use pakery_core::crypto::dh::DhGroup;
 use pakery_core::PakeError;
 use rand_core::CryptoRng;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::oprf_p256::{mul, point_from_bytes, point_to_bytes, scalar_from_bytes, P256Oprf};
+
+/// The encoding of `sk * G`. The coordinates of the point are wiped: unlike the
+/// encoding, they show how it was computed from the key.
+fn public_key(sk: &Scalar) -> Vec<u8> {
+    let point = Zeroizing::new(mul(&ProjectivePoint::GENERATOR, sk));
+    let pk = point_to_bytes(&point);
+    // ctgrind: the public key is public by definition.
+    pakery_core::ct::declassify(&pk);
+    pk
+}
 
 /// P-256 Diffie-Hellman group (byte-level operations).
 ///
@@ -66,9 +76,7 @@ impl DhGroup for P256Dh {
         pakery_core::ct::mark_secret(seed);
         let sk_bytes = P256Oprf::derive_key(seed, b"OPAQUE-DeriveDiffieHellmanKeyPair")?;
         let scalar = Zeroizing::new(scalar_from_bytes(&sk_bytes)?);
-        let pk = point_to_bytes(&mul(&ProjectivePoint::GENERATOR, &scalar));
-        // ctgrind: the public key is public by definition.
-        pakery_core::ct::declassify(&pk);
+        let pk = public_key(&scalar);
         Ok((sk_bytes, pk))
     }
 
@@ -89,9 +97,6 @@ impl DhGroup for P256Dh {
         if pakery_core::ct::declassify_choice(scalar.is_zero()) {
             return Err(PakeError::InvalidInput("secret key is zero"));
         }
-        let pk = point_to_bytes(&mul(&ProjectivePoint::GENERATOR, &scalar));
-        // ctgrind: the public key is public by definition.
-        pakery_core::ct::declassify(&pk);
-        Ok(pk)
+        Ok(public_key(&scalar))
     }
 }

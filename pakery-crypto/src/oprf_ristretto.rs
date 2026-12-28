@@ -142,9 +142,10 @@ impl Oprf for Ristretto255Oprf {
             }
         });
 
-        // `r` and the hashed password are wiped on every path out.
+        // `r`, the hashed password and the coordinates of the blinded element,
+        // which show how it was computed, are wiped on every path out.
         let t = Zeroizing::new(hash_to_group(password)?);
-        let blinded = blind_element(&t, &r)?;
+        let blinded = Zeroizing::new(blind_element(&t, &r)?);
         let blind = r.to_bytes();
 
         let blinded_bytes = blinded.compress().to_bytes().to_vec();
@@ -176,7 +177,9 @@ impl Oprf for Ristretto255Oprf {
             }
         }
 
-        let evaluated = mul(&blinded, &sk);
+        // Wiped although its encoding is sent: the coordinates show how the
+        // point was computed from the key.
+        let evaluated = Zeroizing::new(mul(&blinded, &sk));
         let evaluated_bytes = evaluated.compress().to_bytes().to_vec();
         // ctgrind: the evaluated element is a wire message.
         pakery_core::ct::declassify(&evaluated_bytes);

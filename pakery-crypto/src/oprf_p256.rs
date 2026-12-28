@@ -281,9 +281,10 @@ impl Oprf for P256Oprf {
             }
         });
 
-        // `r` and the hashed password are wiped on every path out.
+        // `r`, the hashed password and the coordinates of the blinded element,
+        // which show how it was computed, are wiped on every path out.
         let t = Zeroizing::new(hash_to_group(password)?);
-        let blinded = blind_element(&t, &r)?;
+        let blinded = Zeroizing::new(blind_element(&t, &r)?);
         // Copied in place rather than through a by-value array, and the
         // encoding wiped.
         let mut repr = r.to_repr();
@@ -318,7 +319,9 @@ impl Oprf for P256Oprf {
             }
         }
 
-        let evaluated = mul(&blinded, &sk);
+        // Wiped although its encoding is sent: the coordinates show how the
+        // point was computed from the key.
+        let evaluated = Zeroizing::new(mul(&blinded, &sk));
         let evaluated_bytes = point_to_bytes(&evaluated);
         // ctgrind: the evaluated element is a wire message.
         pakery_core::ct::declassify(&evaluated_bytes);

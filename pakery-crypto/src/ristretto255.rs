@@ -135,6 +135,16 @@ pub(crate) fn scalar_from_canonical_secret(bytes: &[u8; 32]) -> Option<Scalar> {
     Some(scalar.unwrap_or(Scalar::ZERO))
 }
 
+/// The encoding of `sk * G`. The coordinates of the point are wiped: unlike the
+/// encoding, they show how it was computed from the key.
+fn public_key(sk: &Scalar) -> Vec<u8> {
+    let point = Zeroizing::new(mul(&RISTRETTO_BASEPOINT_POINT, sk));
+    let pk = point.compress().to_bytes().to_vec();
+    // ctgrind: the public key is public by definition.
+    pakery_core::ct::declassify(&pk);
+    pk
+}
+
 /// Ristretto255 Diffie-Hellman group (byte-level operations).
 ///
 /// **Note:** [`derive_keypair`](DhGroup::derive_keypair) uses the
@@ -205,12 +215,7 @@ impl DhGroup for Ristretto255Dh {
             PakeError::ProtocolError("invalid scalar from DeriveKeyPair"),
         )?);
 
-        let pk = mul(&RISTRETTO_BASEPOINT_POINT, &scalar)
-            .compress()
-            .to_bytes()
-            .to_vec();
-        // ctgrind: the public key is public by definition.
-        pakery_core::ct::declassify(&pk);
+        let pk = public_key(&scalar);
         Ok((sk_bytes, pk))
     }
 
@@ -239,13 +244,7 @@ impl DhGroup for Ristretto255Dh {
         if pakery_core::ct::declassify_choice(scalar.ct_eq(&Scalar::ZERO)) {
             return Err(PakeError::InvalidInput("secret key is zero"));
         }
-        let pk = mul(&RISTRETTO_BASEPOINT_POINT, &scalar)
-            .compress()
-            .to_bytes()
-            .to_vec();
-        // ctgrind: the public key is public by definition.
-        pakery_core::ct::declassify(&pk);
-        Ok(pk)
+        Ok(public_key(&scalar))
     }
 }
 
