@@ -82,8 +82,8 @@ impl Envelope {
     }
 
     /// Serialize to bytes.
-    pub fn serialize(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.nonce.len() + self.auth_tag.len());
+    pub fn serialize(&self) -> Zeroizing<Vec<u8>> {
+        let mut out = Zeroizing::new(Vec::with_capacity(self.nonce.len() + self.auth_tag.len()));
         out.extend_from_slice(&self.nonce);
         out.extend_from_slice(&self.auth_tag);
         out
@@ -123,10 +123,11 @@ pub struct RegistrationRecord {
 
 impl RegistrationRecord {
     /// Serialize to bytes.
-    pub fn serialize(&self) -> Vec<u8> {
-        let env = Zeroizing::new(self.envelope.serialize());
-        let mut out =
-            Vec::with_capacity(self.client_public_key.len() + self.masking_key.len() + env.len());
+    pub fn serialize(&self) -> Zeroizing<Vec<u8>> {
+        let env = self.envelope.serialize();
+        let mut out = Zeroizing::new(Vec::with_capacity(
+            self.client_public_key.len() + self.masking_key.len() + env.len(),
+        ));
         out.extend_from_slice(&self.client_public_key);
         out.extend_from_slice(&self.masking_key);
         out.extend_from_slice(&env);
@@ -216,9 +217,9 @@ impl CredentialResponse {
     }
 
     /// Serialize to bytes.
-    pub fn serialize(&self) -> Vec<u8> {
-        let env = Zeroizing::new(self.envelope.serialize());
-        let mut out = Vec::with_capacity(self.server_public_key.len() + env.len());
+    pub fn serialize(&self) -> Zeroizing<Vec<u8>> {
+        let env = self.envelope.serialize();
+        let mut out = Zeroizing::new(Vec::with_capacity(self.server_public_key.len() + env.len()));
         out.extend_from_slice(&self.server_public_key);
         out.extend_from_slice(&env);
         out

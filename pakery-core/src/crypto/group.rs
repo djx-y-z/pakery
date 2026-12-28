@@ -3,7 +3,7 @@
 use crate::error::PakeError;
 use alloc::vec::Vec;
 use rand_core::CryptoRng;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// A prime-order group suitable for CPace.
 ///
@@ -50,5 +50,5 @@ pub trait CpaceGroup: Clone + PartialEq + Zeroize {
     fn scalar_from_wide_bytes(bytes: &[u8]) -> Result<Self::Scalar, PakeError>;
 
     /// Serialize a scalar to bytes.
-    fn scalar_to_bytes(scalar: &Self::Scalar) -> Vec<u8>;
+    fn scalar_to_bytes(scalar: &Self::Scalar) -> Zeroizing<Vec<u8>>;
 }

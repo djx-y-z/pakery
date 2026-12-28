@@ -126,7 +126,7 @@ impl<C: Spake2Ciphersuite> PartyAState<C> {
         }
 
         let k_bytes = Zeroizing::new(k.to_bytes());
-        let w_bytes = Zeroizing::new(C::Group::scalar_to_bytes(&self.w));
+        let w_bytes = C::Group::scalar_to_bytes(&self.w);
         // ctgrind: the raw group element K and the password scalar w are
         // secret transcript inputs. K is already tainted through the ephemeral
         // scalar, and w is too where it was derived from a marked password, as

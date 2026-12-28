@@ -429,7 +429,7 @@ impl<C: OpaqueCiphersuite> ServerLogin<C> {
             server_public_key: setup.public_key().to_vec(),
             envelope: record.envelope.clone(),
         };
-        let cred_resp_bytes = Zeroizing::new(cred_resp.serialize());
+        let cred_resp_bytes = cred_resp.serialize();
         let cred_resp_size = cred_resp_bytes.len();
 
         let mut pad_info = Vec::with_capacity(masking_nonce.len() + 21);

@@ -22,7 +22,7 @@ fn dispatch<C: OpaqueCiphersuite>(kind: u8, data: &[u8]) {
         ($ty:ident) => {{
             if let Ok(msg) = $ty::deserialize::<C>(data) {
                 assert_eq!(
-                    msg.serialize(),
+                    &msg.serialize()[..],
                     data,
                     concat!(
                         stringify!($ty),

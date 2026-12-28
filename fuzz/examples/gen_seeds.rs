@@ -102,9 +102,9 @@ fn opaque_messages<C: OpaqueCiphersuite>() -> [Vec<u8>; 8] {
     [
         request.serialize(),
         response.serialize(),
-        record.serialize(),
-        envelope.serialize(),
-        credential_response.serialize(),
+        record.serialize().to_vec(),
+        envelope.serialize().to_vec(),
+        credential_response.serialize().to_vec(),
         ke1.serialize(),
         ke2.serialize(),
         ke3.serialize(),

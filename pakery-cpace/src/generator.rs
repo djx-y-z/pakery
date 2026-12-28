@@ -22,8 +22,12 @@ use crate::ciphersuite::CpaceCiphersuite;
 /// Build the generator string per the CPace specification.
 ///
 /// Returns the concatenation `lv_cat(DSI, PRS, zero_bytes(len_zpad), CI, sid)`.
-/// It contains the password, so the caller wipes it.
-pub fn generator_string<C: CpaceCiphersuite>(password: &[u8], ci: &[u8], sid: &[u8]) -> Vec<u8> {
+/// It contains the password, so it is wiped on drop.
+pub fn generator_string<C: CpaceCiphersuite>(
+    password: &[u8],
+    ci: &[u8],
+    sid: &[u8],
+) -> Zeroizing<Vec<u8>> {
     let s_in_bytes = C::HASH_BLOCK_SIZE;
     let prepend_len_dsi_len = prepend_len(C::DSI).len();
     let prepend_len_prs_len = Zeroizing::new(prepend_len(password)).len();
@@ -34,7 +38,7 @@ pub fn generator_string<C: CpaceCiphersuite>(password: &[u8], ci: &[u8], sid: &[
         .saturating_sub(prepend_len_dsi_len);
 
     let zpad = vec![0u8; len_zpad];
-    lv_cat(&[C::DSI, password, &zpad, ci, sid])
+    Zeroizing::new(lv_cat(&[C::DSI, password, &zpad, ci, sid]))
 }
 
 /// Calculate the CPace generator from password, channel identifier, and session ID.
@@ -52,7 +56,7 @@ pub fn calculate_generator<C: CpaceCiphersuite>(
 ) -> Result<Zeroizing<C::Group>, pakery_core::PakeError> {
     const { assert!(<C::Hash as pakery_core::crypto::Hash>::OUTPUT_SIZE >= 2 * C::FIELD_SIZE_BYTES) };
     // Both hold the password or a value that allows guessing it offline.
-    let gen_str = Zeroizing::new(generator_string::<C>(password, ci, sid));
+    let gen_str = generator_string::<C>(password, ci, sid);
     let hash_output = Zeroizing::new(C::Hash::digest(&gen_str));
     // The draft hashes to exactly this length (Section 8.3), so a longer
     // digest is cut to it.

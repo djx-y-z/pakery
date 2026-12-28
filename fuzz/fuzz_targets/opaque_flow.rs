@@ -173,7 +173,7 @@ fn run<C: OpaqueCiphersuite>(inp: &FlowInput) {
         dirty,
         "ClientRegistration::finish"
     );
-    let (record_bytes, changed) = mangle(record.serialize(), Stage::Record, &inp.tamper);
+    let (record_bytes, changed) = mangle(record.serialize().to_vec(), Stage::Record, &inp.tamper);
     dirty |= changed;
     let record = recv!(RegistrationRecord, record_bytes, dirty);
     let record = step!(

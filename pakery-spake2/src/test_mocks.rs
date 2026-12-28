@@ -47,7 +47,7 @@ impl CpaceGroup for MockPoint {
     fn scalar_from_wide_bytes(_bytes: &[u8]) -> Result<Self::Scalar, PakeError> {
         unimplemented!()
     }
-    fn scalar_to_bytes(_scalar: &Self::Scalar) -> Vec<u8> {
+    fn scalar_to_bytes(_scalar: &Self::Scalar) -> Zeroizing<Vec<u8>> {
         unimplemented!()
     }
 }

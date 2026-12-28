@@ -94,11 +94,10 @@ impl CpaceGroup for Ristretto255Group {
         Ok(Scalar::from_bytes_mod_order_wide(arr))
     }
 
-    fn scalar_to_bytes(scalar: &Scalar) -> Vec<u8> {
+    fn scalar_to_bytes(scalar: &Scalar) -> Zeroizing<Vec<u8>> {
         // Read by reference rather than through a by-value array: the
         // scalars encoded here can be secret (SPAKE2's `w`, SPAKE2+'s `w0`).
-        // The returned `Vec` is the caller's.
-        scalar.as_bytes().to_vec()
+        Zeroizing::new(scalar.as_bytes().to_vec())
     }
 }
 
@@ -279,7 +278,7 @@ mod tests {
         let bytes = <Ristretto255Group as CpaceGroup>::scalar_to_bytes(&scalar);
         let mut expected = [0u8; 32];
         expected[0] = 5;
-        assert_eq!(bytes, expected);
+        assert_eq!(*bytes, expected);
     }
 
     /// `public_key_from_private` must reproduce the public key of

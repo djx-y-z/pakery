@@ -534,7 +534,7 @@ macro_rules! differential_driver {
                 )
                 .expect("our registration finish failed");
             assert_eq!(
-                our_record.serialize(),
+                our_record.serialize().as_slice(),
                 their_record.as_slice(),
                 "RegistrationRecord bytes differ"
             );

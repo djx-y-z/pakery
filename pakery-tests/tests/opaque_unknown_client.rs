@@ -399,7 +399,7 @@ fn fake_record_is_the_one_of_the_rfc<C: OpaqueCiphersuite>(seed: u64) {
     assert_ne!(a.client_public_key, b.client_public_key);
     assert_ne!(a.masking_key, b.masking_key);
     for record in [a, b] {
-        assert_eq!(record.envelope.serialize(), vec![0; C::NN + C::NM]);
+        assert_eq!(*record.envelope.serialize(), vec![0; C::NN + C::NM]);
         assert_ne!(record.masking_key, vec![0; C::NH]);
         ServerRegistration::<C>::finish(record).expect("a valid public key");
     }

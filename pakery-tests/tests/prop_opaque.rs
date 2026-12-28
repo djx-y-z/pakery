@@ -398,9 +398,9 @@ fn roundtrip<C: OpaqueCiphersuite>(inp: &Inputs, seed: u64) {
     check_roundtrip!(KE3, ke3);
 
     let sent = record.serialize();
-    assert_eq!(*stored.serialize(), sent);
+    assert_eq!(stored.serialize(), sent);
     let restored = ClientRecord::<C>::restore(&sent).unwrap();
-    assert_eq!(*restored.serialize(), sent);
+    assert_eq!(restored.serialize(), sent);
     assert_eq!(restored.client_public_key(), record.client_public_key);
 }
 
@@ -459,7 +459,8 @@ fn wrong_length<C: OpaqueCiphersuite>() {
             }
             for extra in [1usize, 8] {
                 let mut extended = bytes.clone();
-                extended.resize(extended.len() + extra, 0);
+                let len = extended.len() + extra;
+                extended.resize(len, 0);
                 assert!(
                     $ty::deserialize::<C>(&extended).is_err(),
                     "{} accepted length {} (expected {})",

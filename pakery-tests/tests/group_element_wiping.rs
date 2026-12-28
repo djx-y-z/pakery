@@ -18,7 +18,7 @@ use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite};
 use pakery_spake2plus::{compute_verifier, Prover, Spake2PlusCiphersuite, Verifier};
 use rand_chacha::ChaCha20Rng;
 use rand_core::{CryptoRng, SeedableRng};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 thread_local! {
     /// Elements dropped unwiped: the operation that made them, and their encoding.
@@ -109,7 +109,7 @@ impl<G: CpaceGroup> CpaceGroup for Tracked<G> {
     fn scalar_from_wide_bytes(bytes: &[u8]) -> Result<Self::Scalar, PakeError> {
         G::scalar_from_wide_bytes(bytes)
     }
-    fn scalar_to_bytes(scalar: &Self::Scalar) -> Vec<u8> {
+    fn scalar_to_bytes(scalar: &Self::Scalar) -> Zeroizing<Vec<u8>> {
         G::scalar_to_bytes(scalar)
     }
 }

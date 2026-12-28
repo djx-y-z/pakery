@@ -200,12 +200,11 @@ impl CpaceGroup for P256Group {
         Ok(scalar)
     }
 
-    fn scalar_to_bytes(scalar: &Scalar) -> Vec<u8> {
+    fn scalar_to_bytes(scalar: &Scalar) -> Zeroizing<Vec<u8>> {
         // The scalars encoded here can be secret (SPAKE2's `w`, SPAKE2+'s
-        // `w0`), so the `FieldBytes` is wiped; the returned `Vec` is the
-        // caller's.
+        // `w0`), so the `FieldBytes` is wiped too.
         let mut repr = scalar.to_repr();
-        let out = repr.to_vec();
+        let out = Zeroizing::new(repr.to_vec());
         repr.zeroize();
         out
     }
@@ -360,7 +359,7 @@ mod tests {
         let bytes = <P256Group as CpaceGroup>::scalar_to_bytes(&scalar);
         let mut expected = [0u8; 32];
         expected[31] = 5;
-        assert_eq!(bytes, expected);
+        assert_eq!(*bytes, expected);
     }
 
     /// Known-answer test for `from_uniform_bytes` (RFC 9380 hash-to-curve
@@ -421,6 +420,6 @@ mod tests {
             0x35, 0x14, 0xB6, 0x15, 0x4E, 0x79, 0xE8, 0x1E, 0xEF, 0x5F, 0x27, 0x9C, 0x08, 0x90,
             0xE0, 0x10, 0xAC, 0x82,
         ];
-        assert_eq!(bytes, expected);
+        assert_eq!(*bytes, expected);
     }
 }

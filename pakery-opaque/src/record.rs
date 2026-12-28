@@ -114,7 +114,7 @@ impl<C: OpaqueCiphersuite> ClientRecord<C> {
     /// can be tested offline.
     #[must_use]
     pub fn serialize(&self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(self.message.serialize())
+        self.message.serialize()
     }
 
     /// The client's public key.

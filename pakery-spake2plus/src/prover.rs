@@ -193,7 +193,7 @@ impl<C: Spake2PlusCiphersuite> ProverState<C> {
 
         let z_bytes = Zeroizing::new(z.to_bytes());
         let v_bytes = Zeroizing::new(v.to_bytes());
-        let w0_bytes = Zeroizing::new(C::Group::scalar_to_bytes(&self.w0));
+        let w0_bytes = C::Group::scalar_to_bytes(&self.w0);
         // ctgrind: Z, V, and w0 are secret transcript inputs. Z is already
         // tainted through the ephemeral scalar, and V and w0 are too where w0
         // and w1 were derived from a marked password, as in the CT harness;

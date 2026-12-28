@@ -175,7 +175,7 @@ impl<C: Spake2PlusCiphersuite> Verifier<C> {
 
         let z_bytes = Zeroizing::new(z.to_bytes());
         let v_bytes = Zeroizing::new(v.to_bytes());
-        let w0_bytes = Zeroizing::new(C::Group::scalar_to_bytes(w0));
+        let w0_bytes = C::Group::scalar_to_bytes(w0);
         // ctgrind: Z, V, and w0 are secret transcript inputs. Z and V are
         // already tainted through the ephemeral scalar, and w0 is too where it
         // was derived from a marked password, as in the CT harness; all three
