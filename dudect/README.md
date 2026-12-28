@@ -69,9 +69,9 @@ cargo run --release -- --continuous spake2_confirm_verify  # keep sampling
 
 ## Interpreting results
 
-- **A single `|t| > 5` is a prompt to re-run, not a finding.** The CI job
-  fails on it and opens an issue; that issue is the prompt. Re-run before
-  investigating, and before believing it.
+- **A single `|t| > 5` is a prompt to re-run, not a finding.** The CI job that
+  measures fails on it, and another job opens an issue; that issue is the
+  prompt. Re-run before investigating, and before believing it.
 - **`|t| > 5` that reproduces** — strong evidence of a timing leak.
 - **`|t| < 5`** — proves *nothing*: another input distribution might still
   leak, and the table above names one spelling of the bug this harness does

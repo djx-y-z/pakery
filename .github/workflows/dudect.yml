@@ -17,56 +17,99 @@ on:
     - cron: "52 4 * * 1"
   workflow_dispatch:
 
-# `issues: write` lets the failure step open/update a leak-report issue; the
-# job stays non-blocking (continue-on-error below), advisory by design, but a
-# real |t| > 5 detection is surfaced instead of buried.
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Builds and runs code from crates.io, so its token can only read.
   dudect:
     name: dudect advisory (non-blocking)
     runs-on: ubuntu-latest
     continue-on-error: true
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.evaluate.outputs.verdict }}
+      t_values: ${{ steps.values.outputs.t_values }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Run dudect benches
         working-directory: dudect
         shell: bash
+        # It takes under half a minute. If it hangs, this step fails and the issue
+        # opens. Without this limit the job would run for 6 hours, and GitHub might
+        # then cancel the job that opens the issue as well.
+        timeout-minutes: 10
         run: cargo run --release --locked 2>&1 | tee dudect-output.txt
       - name: Evaluate t-values (|t| > 5 fails)
+        id: evaluate
         working-directory: dudect
         # A value that is not a finite number fails too: the bench printed NaN
-        # or inf because it measured nothing it could compare.
+        # or inf because it measured nothing it could compare. So does a run that
+        # did not get to its end. The values are in the log of the step above. They
+        # are not printed here, because the runner obeys some printed lines, and
+        # one of them could set this step's verdict.
         run: |
-          grep 'max t =' dudect-output.txt
+          grep -q '^dudect benches complete$' dudect-output.txt ||
+            { echo "The harness did not get to its end."; exit 1; }
+          grep -q 'max t =' dudect-output.txt ||
+            { echo "The harness printed no value."; exit 1; }
           awk '/max t =/ {
                  t = $0; sub(/.*max t = /, "", t); sub(/,.*/, "", t)
                  if (t !~ /^[+-][0-9]+[.][0-9]+$/ || t + 0 > 5 || t + 0 < -5) bad = 1
                }
-               END { exit bad }' dudect-output.txt
-      # The job is continue-on-error (workflow run stays green), so this fires
-      # on a |t| > 5 detection, or on a run without usable values, without
-      # gating anything — mirroring the issue-open path mutants already uses,
-      # so an advisory leak signal is not buried in a step annotation.
-      - name: Open or update GitHub issue
-        if: failure()
+               END { if (bad) print "A value is above 5, or is not a number."; exit bad }' dudect-output.txt
+          echo "verdict=ok" >> "$GITHUB_OUTPUT"
+      - name: Pass the t-values on
+        id: values
+        if: ${{ !cancelled() }}
         working-directory: dudect
+        run: |
+          {
+            echo 't_values<<END'
+            grep -am 20 'max t =' dudect-output.txt || true
+            echo END
+          } >> "$GITHUB_OUTPUT"
+
+  # The workflow run stays green (continue-on-error above), so this surfaces a
+  # |t| > 5, or a run without usable values, without gating anything. It is a job
+  # of its own because it can write to issues: it runs no code but the script
+  # below, and takes what the first job printed as text.
+  issue:
+    name: Open GitHub issue
+    needs: dudect
+    # The first job's result does not tell whether it failed: with
+    # continue-on-error it can count as a success. So the issue opens whenever
+    # there is no "ok", also if the harness broke before it measured anything.
+    if: ${{ !cancelled() && needs.dudect.outputs.verdict != 'ok' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update GitHub issue
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          T_VALUES: ${{ needs.dudect.outputs.t_values }}
         run: |
           title="Scheduled dudect timing leak"
-          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          leaks=$(grep 'max t =' dudect-output.txt || true)
+          # Only whole lines as the harness prints them, a name and four numbers,
+          # so that nothing else that ran there can write into the issue.
+          n='[-+]?([0-9.]{1,20}|NaN|inf)M?'
+          line="bench [a-z0-9_]{1,40} {1,40}\.\.\. : n == $n, max t = $n, max tau = $n, \(5/tau\)\^2 = $n"
+          values=$(printf '%s\n' "$T_VALUES" | head -n 20 | grep -xE "$line" || echo "none, see the run")
           number=$(gh issue list --state open --search "\"$title\" in:title" \
             --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
-            gh issue comment "$number" --body "Detected again in a later scheduled run: $run_url"$'\n\n'"$leaks"
+            gh issue comment "$number" --body "Detected again in a later run: $RUN_URL
+
+          \`\`\`
+          $values
+          \`\`\`"
           else
             body=$(cat <<EOF
           The weekly dudect advisory run failed. Either it measured
@@ -75,12 +118,12 @@ jobs:
           difference. Or a bench has no usable value: it printed NaN or inf, or
           the run stopped before it.
 
-          - Run: $run_url
+          - Run: $RUN_URL
 
           Per-bench t-values:
 
           \`\`\`
-          $leaks
+          $values
           \`\`\`
 
           Triage: re-run \`workflow_dispatch\` to check the signal reproduces

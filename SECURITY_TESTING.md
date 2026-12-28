@@ -382,7 +382,9 @@ branches, length guards.
   fails on `|t| > 5`, which is a prompt to re-run rather than a finding — on
   byte-identical code one bench has reported -4.55, +20.17 and +3.02 within
   minutes; `dudect/README.md` carries the five measurements and the
-  interpretation rules. `t < 5` proves nothing either.
+  interpretation rules. `t < 5` proves nothing either. A second job opens the
+  issue for such a run: the first builds and runs code from crates.io, so its
+  token can only read.
 
 ---
 

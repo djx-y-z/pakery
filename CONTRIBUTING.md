@@ -239,7 +239,8 @@ All version numbers are centralized in `Cargo.toml` at the workspace root:
 7. Commit, get the commit onto `main`, and wait for its CI. The mutation tests,
    the long fuzz run and dudect do not run on a push: start them by hand
    (`gh workflow run Mutants --ref main`), and wait until all three have passed.
-   The dudect run is green even if its measurement failed, so look at its job
+   The dudect run is green even if its measurement failed, so look at the job
+   that measures
 8. Tag that commit with `v<version>` and push the tag — the publish workflow
    handles the rest
 
