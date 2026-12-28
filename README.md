@@ -131,6 +131,12 @@ crates offer `test-utils`. See each crate's README.
 - All crates use `#![forbid(unsafe_code)]`
 - Constant-time comparisons via the [`subtle`](https://crates.io/crates/subtle) crate
 - Secret values zeroized on drop via [`zeroize`](https://crates.io/crates/zeroize)
+- What the compiler leaves on the stack is not wiped. An application can do that
+  after each step with
+  [`zeroize::zeroize_stack`](https://docs.rs/zeroize/latest/zeroize/fn.zeroize_stack.html),
+  in the way its documentation shows. The deepest step of the suites in
+  `pakery-crypto`, an OPAQUE login with Argon2id, used 9.3 KiB of stack in an
+  optimized aarch64 build. Other compilers and targets differ, so wipe more
 - Validated against RFC test vectors where available
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md). How pakery is tested

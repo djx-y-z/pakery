@@ -28,6 +28,10 @@
 //!   has several sessions open at once also has to check the associated data it
 //!   receives: that it names the peer, or that none of those sessions sent it.
 //!   Otherwise an attacker can connect two of them to each other (10.1.2).
+//! - **Clear the stack**, if copies of a secret there matter to you. The compiler
+//!   can leave some in the part that a finished call has used, and
+//!   [`zeroize_stack`](https://docs.rs/zeroize/latest/zeroize/fn.zeroize_stack.html)
+//!   wipes that part.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 // docs.rs passes `--cfg docsrs` (see `[package.metadata.docs.rs]`), which

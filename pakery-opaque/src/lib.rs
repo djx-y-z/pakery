@@ -32,6 +32,10 @@
 //!   a registered client's password can be guessed offline. Bring the setup
 //!   back with [`ServerSetup::restore`] when the server starts. With a new
 //!   setup, no registered client can log in.
+//! - **Clear the stack**, if copies of a secret there matter to you. The compiler
+//!   can leave some in the part that a finished call has used, and
+//!   [`zeroize_stack`](https://docs.rs/zeroize/latest/zeroize/fn.zeroize_stack.html)
+//!   wipes that part.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 // docs.rs passes `--cfg docsrs` (see `[package.metadata.docs.rs]`), which

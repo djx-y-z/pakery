@@ -18,6 +18,10 @@
 //! - **Name both parties.** An empty identity is only for applications where it
 //!   is implicit; otherwise the two sides may disagree over who is
 //!   authenticated (3.3).
+//! - **Clear the stack**, if copies of a secret there matter to you. The compiler
+//!   can leave some in the part that a finished call has used, and
+//!   [`zeroize_stack`](https://docs.rs/zeroize/latest/zeroize/fn.zeroize_stack.html)
+//!   wipes that part.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 // docs.rs passes `--cfg docsrs` (see `[package.metadata.docs.rs]`), which
