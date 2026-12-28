@@ -8,15 +8,14 @@ use core::fmt;
 ///
 /// The distinct error variants are useful for server-side logging and
 /// debugging, but they **must not** be exposed verbatim to remote clients.
-/// Returning different error messages for [`ServerAuthenticationError`],
-/// [`EnvelopeRecoveryError`], and [`InvalidMac`] can serve as an oracle,
-/// allowing an attacker to distinguish "wrong password" from "server MAC
-/// failure" from other conditions.  Always map all authentication-related
-/// errors to a single opaque response before sending over the wire.
+/// Returning different error messages for [`ServerAuthenticationError`] and
+/// [`EnvelopeRecoveryError`] can serve as an oracle, allowing an attacker to
+/// distinguish "wrong password" from "server MAC failure" from other
+/// conditions.  Always map all authentication-related errors to a single opaque
+/// response before sending over the wire.
 ///
 /// [`ServerAuthenticationError`]: OpaqueError::ServerAuthenticationError
 /// [`EnvelopeRecoveryError`]: OpaqueError::EnvelopeRecoveryError
-/// [`InvalidMac`]: OpaqueError::InvalidMac
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OpaqueError {
@@ -26,8 +25,6 @@ pub enum OpaqueError {
     ClientAuthenticationError,
     /// The envelope could not be recovered (wrong password).
     EnvelopeRecoveryError,
-    /// A MAC verification failed.
-    InvalidMac,
     /// A message has the wrong length, or holds something that is not a valid
     /// group element or public key.
     DeserializationError,
@@ -43,7 +40,6 @@ impl fmt::Display for OpaqueError {
             Self::ServerAuthenticationError => write!(f, "server authentication failed"),
             Self::ClientAuthenticationError => write!(f, "client authentication failed"),
             Self::EnvelopeRecoveryError => write!(f, "envelope recovery failed"),
-            Self::InvalidMac => write!(f, "invalid MAC"),
             Self::DeserializationError => write!(f, "deserialization error"),
             Self::InternalError(msg) => write!(f, "internal error: {msg}"),
             Self::InvalidInput(msg) => write!(f, "invalid input: {msg}"),
@@ -107,7 +103,6 @@ mod tests {
             OpaqueError::EnvelopeRecoveryError.to_string(),
             "envelope recovery failed"
         );
-        assert_eq!(OpaqueError::InvalidMac.to_string(), "invalid MAC");
         assert_eq!(
             OpaqueError::DeserializationError.to_string(),
             "deserialization error"
@@ -152,7 +147,6 @@ mod tests {
             OpaqueError::ServerAuthenticationError,
             OpaqueError::ClientAuthenticationError,
             OpaqueError::EnvelopeRecoveryError,
-            OpaqueError::InvalidMac,
             OpaqueError::DeserializationError,
             OpaqueError::InternalError("x"),
         ] {
