@@ -54,10 +54,12 @@ pakery has one maintainer, so these times are best effort:
 3. **Fix**, developed privately and released as a new version of all six
    crates, which share one version number.
 4. **Advisory**: a GitHub Security Advisory, with a CVE requested through
-   GitHub, and an entry in the [RustSec Advisory Database](https://rustsec.org/),
-   which `cargo audit` and `cargo deny` read. It is published on the date
-   agreed with you and with the maintainers of any affected dependency,
-   usually together with the fix but not necessarily.
+   GitHub. It is published on the date agreed with you and with the maintainers
+   of any affected dependency, usually together with the fix but not
+   necessarily. The [RustSec Advisory Database](https://rustsec.org/), which
+   `cargo audit` and `cargo deny` read, gets an entry only for a crate that is
+   used widely enough for [its rules](https://github.com/rustsec/advisory-db/blob/main/CONTRIBUTING.md#when-to-submit-an-advisory-to-this-repository).
+   For the others, watch the advisories of this repository.
 5. **Credit** in the advisory, unless you prefer not to be named.
 
 ## Disclosure
