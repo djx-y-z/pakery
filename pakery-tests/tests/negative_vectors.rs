@@ -30,6 +30,8 @@
 //! - SPAKE2 `finish` on both parties (bad peer share);
 //! - SPAKE2+ `Verifier::start` (bad prover share) and `Prover::finish`
 //!   (bad verifier share);
+//! - both of these again with a valid share that makes a shared element the
+//!   identity, which only a peer that knows the password scalar can do;
 //! - OPAQUE registration and login step functions (bad blinded/evaluated
 //!   elements and bad key shares inside otherwise-valid messages, plus a
 //!   bad client public key in an upload and in a stored record).
@@ -37,6 +39,9 @@
 //! Identity ("neutral element") encodings are *valid* encodings, so
 //! `from_bytes` may accept them — but every protocol entry point must
 //! still abort on them (small-subgroup/identity defense).
+//!
+//! The exact error is checked, not only that there is one: a run that goes on
+//! with a bad element ends in an error too, when the MACs differ.
 
 use pakery_core::crypto::{CpaceGroup, DhGroup, Oprf, OprfClientState};
 use pakery_core::PakeError;
@@ -83,8 +88,8 @@ fn bad_points(v: &GroupVectors) -> impl Iterator<Item = &Entry> {
 }
 
 /// The error for a bad element that the peer sent, by the contract of `DhGroup`
-/// and `Oprf`. `len` is the length of an element: on P-256 the identity has
-/// another, so there it does not decode at all.
+/// and `Oprf`, and of SPAKE2 and SPAKE2+. `len` is the length of an element: on
+/// P-256 the identity has another, so there it does not decode at all.
 fn assert_peer_error<T>(
     result: Result<T, PakeError>,
     e: &Entry,
@@ -111,12 +116,25 @@ fn bad_scalars(v: &GroupVectors) -> impl Iterator<Item = &Entry> {
 
 fn sweep_group_decode<G: CpaceGroup>(v: &GroupVectors) {
     for e in &v.invalid_points {
+        let error = G::from_bytes(&h(&e.hex)).err();
         assert!(
-            G::from_bytes(&h(&e.hex)).is_err(),
-            "from_bytes must reject {}: {}",
+            matches!(error, Some(PakeError::InvalidPoint)),
+            "from_bytes must reject {}: {} (got {error:?})",
             e.name,
             e.reason
         );
+    }
+    for len in [0, 32, 63, 65, 128] {
+        let bytes = vec![1; len];
+        for error in [
+            G::scalar_from_wide_bytes(&bytes).err(),
+            G::from_uniform_bytes(&bytes).err(),
+        ] {
+            assert!(
+                matches!(error, Some(PakeError::InvalidInput(_))),
+                "{len} bytes instead of 64 (got {error:?})"
+            );
+        }
     }
     // The identity encoding may decode, but never to a non-identity point.
     if let Ok(p) = G::from_bytes(&h(&v.identity_point.hex)) {
@@ -339,67 +357,107 @@ sweep_verifiable!(
 // --- SPAKE2 (RFC 9382) ---
 
 fn sweep_spake2<C: pakery_spake2::Spake2Ciphersuite>(v: &GroupVectors) {
-    use pakery_spake2::{PartyA, PartyB};
+    use pakery_spake2::{PartyA, PartyB, Spake2Error};
 
     let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
     let w = C::Group::scalar_from_wide_bytes(&[0x2a; 64]).expect("w scalar");
+    let len = C::M_BYTES.len();
 
     for e in bad_points(v) {
         let bad = h(&e.hex);
 
         let (_, state_a) = PartyA::<C>::start(&w, b"alice", b"bob", b"aad", &mut rng).unwrap();
-        assert!(
-            state_a.finish(&bad).is_err(),
-            "SPAKE2 party A must reject share {}: {}",
-            e.name,
-            e.reason
-        );
+        let result = state_a.finish(&bad).map_err(PakeError::from);
+        assert_peer_error(result, e, v, len, "SPAKE2 party A");
 
         let (_, state_b) = PartyB::<C>::start(&w, b"alice", b"bob", b"aad", &mut rng).unwrap();
-        assert!(
-            state_b.finish(&bad).is_err(),
-            "SPAKE2 party B must reject share {}: {}",
-            e.name,
-            e.reason
-        );
+        let result = state_b.finish(&bad).map_err(PakeError::from);
+        assert_peer_error(result, e, v, len, "SPAKE2 party B");
     }
+
+    // pB = w*N and pA = w*M: K is the identity, whatever the scalar of the
+    // party that receives the share.
+    let mask = |point| C::Group::from_bytes(point).unwrap().scalar_mul(&w);
+    let (_, state_a) = PartyA::<C>::start(&w, b"alice", b"bob", b"aad", &mut rng).unwrap();
+    let result = state_a.finish(&mask(C::N_BYTES).to_bytes());
+    assert!(matches!(result.err(), Some(Spake2Error::IdentityPoint)));
+    let (_, state_b) = PartyB::<C>::start(&w, b"alice", b"bob", b"aad", &mut rng).unwrap();
+    let result = state_b.finish(&mask(C::M_BYTES).to_bytes());
+    assert!(matches!(result.err(), Some(Spake2Error::IdentityPoint)));
 }
 
 // --- SPAKE2+ (RFC 9383) ---
 
 fn sweep_spake2plus<C: pakery_spake2plus::Spake2PlusCiphersuite>(v: &GroupVectors) {
     use pakery_spake2plus::registration::compute_verifier;
-    use pakery_spake2plus::{Prover, Verifier};
+    use pakery_spake2plus::{Prover, Spake2PlusError, Verifier};
 
     let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
     let w0 = C::Group::scalar_from_wide_bytes(&[0x2a; 64]).expect("w0 scalar");
     let w1 = C::Group::scalar_from_wide_bytes(&[0x2b; 64]).expect("w1 scalar");
     let l_bytes = compute_verifier::<C>(&w1);
     let context = b"negative-vector-sweep";
+    let len = C::M_BYTES.len();
 
     for e in bad_points(v) {
         let bad = h(&e.hex);
 
         // Verifier receives the bad point as the prover's share.
-        assert!(
-            Verifier::<C>::start(&bad, &w0, &l_bytes, context, b"client", b"server", &mut rng)
-                .is_err(),
-            "SPAKE2+ verifier must reject shareP {}: {}",
-            e.name,
-            e.reason
+        let result =
+            Verifier::<C>::start(&bad, &w0, &l_bytes, context, b"client", b"server", &mut rng);
+        assert_peer_error(
+            result.map_err(PakeError::from),
+            e,
+            v,
+            len,
+            "SPAKE2+ verifier",
         );
 
-        // Prover receives the bad point as the verifier's share. The share
-        // must be rejected before any MAC comparison, so a dummy confirmV
-        // of the right length is sufficient.
+        // Prover receives the bad point as the verifier's share. It must be
+        // rejected before any MAC comparison: with this dummy confirmV, that
+        // comparison would give ConfirmationFailed.
         let (_, prover_state) =
             Prover::<C>::start(&w0, &w1, context, b"client", b"server", &mut rng).unwrap();
-        assert!(
-            prover_state.finish(&bad, &vec![0u8; C::NH]).is_err(),
-            "SPAKE2+ prover must reject shareV {}: {}",
-            e.name,
-            e.reason
+        let result = prover_state.finish(&bad, &vec![0u8; C::NH]);
+        assert_peer_error(result.map_err(PakeError::from), e, v, len, "SPAKE2+ prover");
+    }
+
+    // Valid shares that make Z or V the identity. RFC 9383 Section 6 asks to abort
+    // on the identity as a share, which the loop above has; these are this crate's
+    // own rule.
+    let mask = |point| C::Group::from_bytes(point).unwrap().scalar_mul(&w0);
+    let zero = C::Group::scalar_from_wide_bytes(&[0; 64]).expect("zero scalar");
+    let (share_p, _) =
+        Prover::<C>::start(&w0, &w1, context, b"client", b"server", &mut rng).unwrap();
+    let (share_v, _, _) = Verifier::<C>::start(
+        &share_p, &w0, &l_bytes, context, b"client", b"server", &mut rng,
+    )
+    .unwrap();
+    // shareV = w0*N gives Z = V = the identity, and w1 = 0 only V.
+    for (w1, share_v) in [(&w1, mask(C::N_BYTES).to_bytes()), (&zero, share_v)] {
+        let (_, prover_state) =
+            Prover::<C>::start(&w0, w1, context, b"client", b"server", &mut rng).unwrap();
+        let result = prover_state.finish(&share_v, &vec![0u8; C::NH]);
+        assert!(matches!(result.err(), Some(Spake2PlusError::IdentityPoint)));
+    }
+    // shareP = w0*M gives only Z = the identity.
+    let result = Verifier::<C>::start(
+        &mask(C::M_BYTES).to_bytes(),
+        &w0,
+        &l_bytes,
+        context,
+        b"client",
+        b"server",
+        &mut rng,
+    );
+    assert!(matches!(result.err(), Some(Spake2PlusError::IdentityPoint)));
+    // L = the identity gives only V, where the identity has an encoding.
+    let l_bytes = h(&v.identity_point.hex);
+    if C::Group::from_bytes(&l_bytes).is_ok() {
+        let result = Verifier::<C>::start(
+            &share_p, &w0, &l_bytes, context, b"client", b"server", &mut rng,
         );
+        assert!(matches!(result.err(), Some(Spake2PlusError::IdentityPoint)));
     }
 }
 

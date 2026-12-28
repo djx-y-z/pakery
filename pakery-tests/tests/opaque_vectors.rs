@@ -841,6 +841,28 @@ fn test_fake_credential_client_fails() {
     assert!(matches!(result, Err(OpaqueError::EnvelopeRecoveryError)));
 }
 
+/// `KE2::deserialize` checks this length, but the fields are public.
+#[test]
+fn a_ke2_whose_masked_response_has_another_length_is_refused() {
+    let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+    let setup = ServerSetup::<OpaqueRistretto255Sha512>::new(&mut rng).unwrap();
+    for (cut, add) in [(1, 0), (0, 1), (usize::MAX, 0)] {
+        let (ke1, client) =
+            ClientLogin::<OpaqueRistretto255Sha512>::start(b"password", &mut rng).unwrap();
+        let (mut ke2, _) = ServerLogin::<OpaqueRistretto255Sha512>::start_fake(
+            &setup, &ke1, b"user", b"", b"", b"", &mut rng,
+        )
+        .unwrap();
+        let len = ke2.masked_response.len();
+        ke2.masked_response.truncate(len.saturating_sub(cut));
+        ke2.masked_response.extend(vec![0; add]);
+        assert!(matches!(
+            client.finish(&ke2, b"", b"", b""),
+            Err(OpaqueError::DeserializationError)
+        ));
+    }
+}
+
 // ==========================================================================
 // Argon2id ciphersuite tests
 // ==========================================================================
