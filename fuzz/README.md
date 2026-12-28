@@ -12,7 +12,7 @@ see it. The layout is OSS-Fuzz-compatible (maps 1:1 to a future
 | Target | What it fuzzes | Extra invariants beyond "no panic" |
 |--------|----------------|-------------------------------------|
 | `opaque_deserialize` | All 8 OPAQUE wire messages × both suites | `Ok` ⇒ byte-identical re-serialization |
-| `group_decode` | `from_bytes` / `from_uniform_bytes` / `scalar_from_wide_bytes`, DH, OPRF evaluate/finalize, both groups | ristretto255 decode ⇒ canonical re-encode; P-256 decode/encode roundtrip |
+| `group_decode` | `from_bytes` / `from_uniform_bytes` / `scalar_from_wide_bytes` / `scalar_from_bytes`, DH, OPRF evaluate/finalize, both groups | ristretto255 decode ⇒ canonical re-encode; P-256 decode/encode roundtrip; scalar decode ⇒ canonical re-encode |
 | `cpace_flow` | Honest CPace side receives fuzz peer share (both roles, both modes, both suites) | — |
 | `spake2_flow` | Honest SPAKE2 side receives fuzz share + fuzz confirmation MAC | fuzz MAC never verifies |
 | `spake2plus_flow` | Honest SPAKE2+ prover/verifier receives fuzz shareP / shareV+confirmV / confirmP | fuzz confirmV/confirmP never verify; a fuzz shareP is never `InvalidInput` |

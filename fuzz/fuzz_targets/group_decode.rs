@@ -8,7 +8,8 @@
 //! Invariants:
 //! - Every entry point returns `Ok`/`Err`, never panics or overflows.
 //! - ristretto255 `from_bytes` accepts only canonical encodings, so a decoded
-//!   point re-encodes byte-identically.
+//!   point re-encodes byte-identically. So does a scalar that `scalar_from_bytes`
+//!   accepts, on both groups.
 //! - P-256 `from_bytes` accepts compressed and uncompressed SEC1, so the
 //!   check is a decode(encode(p)) == p roundtrip instead.
 
@@ -51,6 +52,13 @@ fn run<G: CpaceGroup, D: DhGroup, O: Oprf>(
         }
         2 => {
             let _ = G::scalar_from_wide_bytes(payload);
+            if let Ok(scalar) = G::scalar_from_bytes(payload) {
+                assert_eq!(
+                    *G::scalar_to_bytes(&scalar),
+                    payload,
+                    "a second encoding of a scalar was accepted"
+                );
+            }
         }
         3 => {
             let (sk, pk) = split(cut, payload);

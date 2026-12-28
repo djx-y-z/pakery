@@ -164,6 +164,12 @@ fn group_decode_seeds_for<G: CpaceGroup, D: DhGroup, O: Oprf>(base: u8, tag: &st
         &format!("{tag}-wide-scalar"),
         &with_sel_cut(base + 2, 0, &[0x5a; 64]),
     );
+    let scalar = G::scalar_from_wide_bytes(&[0x5a; 64]).unwrap();
+    write_seed(
+        "group_decode",
+        &format!("{tag}-scalar"),
+        &with_sel_cut(base + 2, 0, &G::scalar_to_bytes(&scalar)),
+    );
     let (sk, pk) = D::derive_keypair(b"gen-seeds-dh").unwrap();
     let mut dh = sk.to_vec();
     let cut = dh.len() as u8;

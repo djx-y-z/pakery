@@ -1,7 +1,7 @@
 //! P-256 (NIST P-256 / secp256r1) implementation of the CpaceGroup trait.
 
 use alloc::vec::Vec;
-use p256::elliptic_curve::ff::PrimeField;
+use p256::elliptic_curve::ff::{Field, PrimeField};
 use p256::elliptic_curve::ops::Reduce;
 use p256::elliptic_curve::point::AffineCoordinates;
 use p256::elliptic_curve::sec1::{FromSec1Point, Tag};
@@ -12,7 +12,7 @@ use pakery_core::PakeError;
 use rand_core::CryptoRng;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::oprf_p256::mul;
+use crate::oprf_p256::{self, mul};
 
 /// DST for hash-to-curve in `from_uniform_bytes`.
 const HASH_TO_CURVE_DST: &[u8] = b"PAKE-P256-HashToCurve-v1";
@@ -208,6 +208,16 @@ impl CpaceGroup for P256Group {
         repr.zeroize();
         out
     }
+
+    fn scalar_from_bytes(bytes: &[u8]) -> Result<Scalar, PakeError> {
+        // ctgrind: the scalar stays secret; only the decisions to refuse it are
+        // declassified.
+        let scalar = oprf_p256::scalar_from_bytes(bytes)?;
+        if pakery_core::ct::declassify_choice(scalar.is_zero()) {
+            return Err(PakeError::InvalidInput("scalar is zero"));
+        }
+        Ok(scalar)
+    }
 }
 
 /// Pre-computed constant R = 2^256 mod n for P-256.
@@ -365,6 +375,36 @@ mod tests {
         let mut expected = [0u8; 32];
         expected[31] = 5;
         assert_eq!(*bytes, expected);
+        assert_eq!(P256Group::scalar_from_bytes(&bytes).unwrap(), scalar);
+    }
+
+    /// `scalar_from_bytes` accepts the scalars from 1 to n - 1 and nothing else.
+    #[test]
+    fn scalar_from_bytes_accepts_only_canonical_scalars() {
+        // 256 has a zero as its last byte, and is not zero.
+        for scalar in [Scalar::ONE, Scalar::from(256u32), -Scalar::ONE] {
+            let bytes = P256Group::scalar_to_bytes(&scalar);
+            assert_eq!(P256Group::scalar_from_bytes(&bytes).unwrap(), scalar);
+        }
+        let largest = P256Group::scalar_to_bytes(&-Scalar::ONE);
+        let above = |by| {
+            let mut bytes = largest.clone();
+            bytes[31] += by;
+            bytes
+        };
+        // The order, and one more, which a reduction would turn into 1.
+        for bad in [&above(1)[..], &above(2), &[0xFF; 32], &[0; 32]] {
+            assert!(matches!(
+                P256Group::scalar_from_bytes(bad),
+                Err(PakeError::InvalidInput(_))
+            ));
+        }
+        for len in [0, 31, 33, 64] {
+            assert!(matches!(
+                P256Group::scalar_from_bytes(&alloc::vec![1; len]),
+                Err(PakeError::InvalidInput(_))
+            ));
+        }
     }
 
     /// Known-answer test for `from_uniform_bytes` (RFC 9380 hash-to-curve

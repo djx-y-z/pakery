@@ -112,6 +112,9 @@ impl<G: CpaceGroup> CpaceGroup for Tracked<G> {
     fn scalar_to_bytes(scalar: &Self::Scalar) -> Zeroizing<Vec<u8>> {
         G::scalar_to_bytes(scalar)
     }
+    fn scalar_from_bytes(bytes: &[u8]) -> Result<Self::Scalar, PakeError> {
+        G::scalar_from_bytes(bytes)
+    }
 }
 
 /// The suite `C` on the tracked group.

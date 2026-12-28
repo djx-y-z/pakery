@@ -58,6 +58,19 @@ pub trait CpaceGroup: Clone + PartialEq + Zeroize {
     /// Deserialize a scalar from 64 wide bytes (reduced mod group order).
     fn scalar_from_wide_bytes(bytes: &[u8]) -> Result<Self::Scalar, PakeError>;
 
-    /// Serialize a scalar to bytes.
+    /// Serialize a scalar to bytes. [`scalar_from_bytes`](Self::scalar_from_bytes)
+    /// reads them back, unless the scalar is zero.
     fn scalar_to_bytes(scalar: &Self::Scalar) -> Zeroizing<Vec<u8>>;
+
+    /// Read back a scalar that [`scalar_to_bytes`](Self::scalar_to_bytes) wrote, such
+    /// as the `w0` that a SPAKE2+ server stored.
+    ///
+    /// No other bytes are accepted. Zero is refused too: in practice no password gives
+    /// it, and a field that was cleared or never written holds zeros.
+    ///
+    /// # Errors
+    ///
+    /// [`PakeError::InvalidInput`] if the length is wrong, or the value is zero or not
+    /// below the group order.
+    fn scalar_from_bytes(bytes: &[u8]) -> Result<Self::Scalar, PakeError>;
 }

@@ -128,6 +128,20 @@ impl CpaceGroup for Ristretto255Group {
         // scalars encoded here can be secret (SPAKE2's `w`, SPAKE2+'s `w0`).
         Zeroizing::new(scalar.as_bytes().to_vec())
     }
+
+    fn scalar_from_bytes(bytes: &[u8]) -> Result<Scalar, PakeError> {
+        // A reference, not a copy. ctgrind: the scalar stays secret; only the
+        // decisions to refuse it are declassified.
+        let bytes: &[u8; 32] = bytes
+            .try_into()
+            .map_err(|_| PakeError::InvalidInput("invalid scalar length"))?;
+        let scalar =
+            scalar_from_canonical_secret(bytes).ok_or(PakeError::InvalidInput("invalid scalar"))?;
+        if pakery_core::ct::declassify_choice(scalar.ct_eq(&Scalar::ZERO)) {
+            return Err(PakeError::InvalidInput("scalar is zero"));
+        }
+        Ok(scalar)
+    }
 }
 
 /// Deserialize a compressed ristretto255 point. The identity is a valid one.
@@ -309,6 +323,42 @@ mod tests {
         let mut expected = [0u8; 32];
         expected[0] = 5;
         assert_eq!(*bytes, expected);
+        assert_eq!(
+            Ristretto255Group::scalar_from_bytes(&bytes).unwrap(),
+            scalar
+        );
+    }
+
+    /// `scalar_from_bytes` accepts the scalars from 1 to l - 1 and nothing else.
+    #[test]
+    fn scalar_from_bytes_accepts_only_canonical_scalars() {
+        // 256 has a zero as its first byte, and is not zero.
+        for scalar in [Scalar::ONE, Scalar::from(256u32), -Scalar::ONE] {
+            let bytes = Ristretto255Group::scalar_to_bytes(&scalar);
+            assert_eq!(
+                Ristretto255Group::scalar_from_bytes(&bytes).unwrap(),
+                scalar
+            );
+        }
+        let largest = Ristretto255Group::scalar_to_bytes(&-Scalar::ONE);
+        let above = |by| {
+            let mut bytes = largest.clone();
+            bytes[0] += by;
+            bytes
+        };
+        // The order, and one more, which a reduction would turn into 1.
+        for bad in [&above(1)[..], &above(2), &[0xFF; 32], &[0; 32]] {
+            assert!(matches!(
+                Ristretto255Group::scalar_from_bytes(bad),
+                Err(PakeError::InvalidInput(_))
+            ));
+        }
+        for len in [0, 31, 33, 64] {
+            assert!(matches!(
+                Ristretto255Group::scalar_from_bytes(&alloc::vec![1; len]),
+                Err(PakeError::InvalidInput(_))
+            ));
+        }
     }
 
     /// `public_key_from_private` must reproduce the public key of

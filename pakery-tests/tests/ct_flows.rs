@@ -274,13 +274,16 @@ fn spake2plus_flow<C: pakery_spake2plus::Spake2PlusCiphersuite>(seed: u64) {
     let w1 = <C::Group as CpaceGroup>::scalar_from_wide_bytes(&h1.finalize())
         .expect("SHA-512 output is 64 bytes");
 
+    // The server stores the record, and reads `w0` back.
     let l_bytes = compute_verifier::<C>(&w1);
+    let stored_w0 = <C::Group as CpaceGroup>::scalar_to_bytes(&w0);
+    let server_w0 = <C::Group as CpaceGroup>::scalar_from_bytes(&stored_w0).unwrap();
 
     let (share_p, prover_state) =
         Prover::<C>::start(&w0, &w1, b"ct-context", b"prover", b"verifier", &mut rng).unwrap();
     let (share_v, confirm_v, verifier_state) = Verifier::<C>::start(
         &share_p,
-        &w0,
+        &server_w0,
         &l_bytes,
         b"ct-context",
         b"prover",

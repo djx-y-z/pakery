@@ -116,7 +116,7 @@ encodings across every entry point.
   `cpace_vectors.rs` / `cpace_p256_vectors.rs`.
 - **Coverage:** all 29 RFC 9496 A.2 invalid ristretto255 encodings, 7
   constructed bad P-256 encodings, zero + non-canonical scalars — driven
-  through `from_bytes`, DH, OPRF evaluate/finalize, every
+  through `from_bytes`, `scalar_from_bytes`, DH, OPRF evaluate/finalize, every
   SPAKE2/SPAKE2+/OPAQUE step, and every VOPRF / POPRF entry point that takes
   peer bytes (the public key, blinded and evaluated elements single and
   batched, the secret key, the proof's scalars), both groups.
@@ -265,8 +265,9 @@ index is flagged — in debug **and** release (catches LLVM undoing `subtle`).
   random and deterministic blinds, single and batched, with the server key
   taken three ways — and `DhGroup::public_key_from_private` by itself, on both
   groups. OPAQUE's logins run on a server setup restored from its stored
-  secrets. A guard test fails a run built without
-  `p256` or `hazmat`, whose flows would otherwise be compiled out in silence.
+  secrets, and SPAKE2+'s on a `w0` read back from its stored bytes. A guard
+  test fails a run built without `p256` or `hazmat`, whose flows would
+  otherwise be compiled out in silence.
   Ephemeral secrets are marked from the start: the rejection sampling of
   P-256's `random_scalar` and base-mode blind decides on an unmarked
   candidate and then marks the accepted bytes and re-derives the scalar

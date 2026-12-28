@@ -9,7 +9,8 @@
 //!
 //! Properties (see SECURITY_TESTING.md, "Property-based tests"):
 //! 1. Agreement: registration followed by an honest login yields identical
-//!    session keys on prover and verifier.
+//!    session keys on prover and verifier, which reads `w0` back from the bytes
+//!    that it stored.
 //! 2. Mismatch: a wrong prover password, or a differing context/idProver/
 //!    idVerifier, makes the prover reject confirmV (`ConfirmationFailed`);
 //!    the verifier never accepts a guessed confirmP.
@@ -72,6 +73,8 @@ fn pw_scalars<C: Spake2PlusCiphersuite>(password: &[u8]) -> (Scalar<C>, Scalar<C
 fn agreement<C: Spake2PlusCiphersuite>(inp: &Inputs, seed: u64) {
     let (w0, w1) = pw_scalars::<C>(&inp.password);
     let l_bytes = compute_verifier::<C>(&w1);
+    let stored_w0 = C::Group::scalar_to_bytes(&w0);
+    let server_w0 = C::Group::scalar_from_bytes(&stored_w0).unwrap();
     let mut rng = ChaCha20Rng::seed_from_u64(seed);
 
     let (share_p, prover_state) = Prover::<C>::start(
@@ -85,7 +88,7 @@ fn agreement<C: Spake2PlusCiphersuite>(inp: &Inputs, seed: u64) {
     .unwrap();
     let (share_v, confirm_v, verifier_state) = Verifier::<C>::start(
         &share_p,
-        &w0,
+        &server_w0,
         &l_bytes,
         &inp.context,
         &inp.id_prover,

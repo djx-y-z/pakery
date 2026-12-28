@@ -16,7 +16,7 @@
 //! Every invalid encoding must be rejected by every entry point that
 //! consumes attacker-controlled bytes:
 //!
-//! - `CpaceGroup::from_bytes` (both groups);
+//! - `CpaceGroup::from_bytes` and `CpaceGroup::scalar_from_bytes` (both groups);
 //! - `DhGroup::diffie_hellman` (bad peer public key, bad/zero secret
 //!   scalar) and `DhGroup::validate_public_key`, which must refuse the same
 //!   public keys;
@@ -135,6 +135,15 @@ fn sweep_group_decode<G: CpaceGroup>(v: &GroupVectors) {
                 "{len} bytes instead of 64 (got {error:?})"
             );
         }
+    }
+    for e in bad_scalars(v) {
+        let error = G::scalar_from_bytes(&h(&e.hex)).err();
+        assert!(
+            matches!(error, Some(PakeError::InvalidInput(_))),
+            "scalar_from_bytes must reject {}: {} (got {error:?})",
+            e.name,
+            e.reason
+        );
     }
     // The identity encoding may decode, but never to a non-identity point.
     if let Ok(p) = G::from_bytes(&h(&v.identity_point.hex)) {
