@@ -197,6 +197,10 @@ impl<D: DhGroup> DhGroup for Logged<D> {
     const SK_LEN: usize = D::SK_LEN;
     const PK_LEN: usize = D::PK_LEN;
 
+    fn validate_public_key(pk: &[u8]) -> Result<(), PakeError> {
+        log("DhGroup::validate_public_key", &[pk.len()]);
+        D::validate_public_key(pk)
+    }
     fn diffie_hellman(sk: &[u8], pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
         log("DhGroup::diffie_hellman", &[sk.len(), pk.len()]);
         D::diffie_hellman(sk, pk)

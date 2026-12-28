@@ -29,6 +29,14 @@ pub trait DhGroup {
     /// with this value is rejected at compile time.
     const PK_LEN: usize;
 
+    /// Check a public key without using it: is it one that
+    /// [`diffie_hellman`](Self::diffie_hellman) accepts from a peer?
+    ///
+    /// The two have to agree on every key. OPAQUE checks a key with this at
+    /// registration, and a key that passes here and fails there would leave a
+    /// client that can never log in.
+    fn validate_public_key(pk: &[u8]) -> Result<(), PakeError>;
+
     /// Perform a Diffie-Hellman key exchange: `sk * pk`.
     fn diffie_hellman(sk: &[u8], pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError>;
 

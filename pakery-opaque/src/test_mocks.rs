@@ -64,6 +64,9 @@ impl DhGroup for MockDh {
     const SK_LEN: usize = 32;
     const PK_LEN: usize = 32;
 
+    fn validate_public_key(_pk: &[u8]) -> Result<(), PakeError> {
+        unimplemented!()
+    }
     fn diffie_hellman(_sk: &[u8], _pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
         unimplemented!()
     }

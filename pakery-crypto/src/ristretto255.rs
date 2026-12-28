@@ -149,6 +149,15 @@ impl DhGroup for Ristretto255Dh {
     const SK_LEN: usize = 32;
     const PK_LEN: usize = 32;
 
+    fn validate_public_key(pk: &[u8]) -> Result<(), PakeError> {
+        use curve25519_dalek::traits::Identity;
+        use subtle::ConstantTimeEq;
+        if bool::from(point_from_bytes(pk)?.ct_eq(&RistrettoPoint::identity())) {
+            return Err(PakeError::IdentityPoint);
+        }
+        Ok(())
+    }
+
     fn diffie_hellman(sk: &[u8], pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
         use curve25519_dalek::traits::Identity;
         use subtle::ConstantTimeEq;

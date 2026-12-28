@@ -69,6 +69,11 @@ pub fn store<C: OpaqueCiphersuite>(
     nonce: &[u8],
 ) -> Result<(Envelope, Vec<u8>, Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>), OpaqueError> {
     crate::ciphersuite::assert_lengths::<C>();
+    // RFC 9807 Sections 5 and 10.7. Without this, a bad key would go into an
+    // envelope that no login can open, after the caller got an export key to
+    // encrypt data with.
+    C::Dh::validate_public_key(server_public_key)?;
+
     // masking_key = Expand(randomized_pwd, "MaskingKey", Nh)
     let masking_key = C::Kdf::expand(randomized_pwd, b"MaskingKey", C::NH)?;
 
@@ -85,14 +90,8 @@ pub fn store<C: OpaqueCiphersuite>(
         C::NSEED,
     )?;
 
-    // (client_private_key, client_public_key) = DeriveAuthKeyPair(seed)
-    let (client_private_key, client_public_key) = C::Dh::derive_keypair(&seed)?;
-
-    // The client validates the server's public key before use (RFC 9807
-    // Sections 5 and 10.7). Every login does it through this key exchange;
-    // without it here, a bad key would go into an envelope that no login can
-    // open, after the caller got an export key to encrypt data with.
-    C::Dh::diffie_hellman(&client_private_key, server_public_key)?;
+    // (_, client_public_key) = DeriveAuthKeyPair(seed)
+    let (_, client_public_key) = C::Dh::derive_keypair(&seed)?;
 
     // Resolve identities: use public keys as defaults if empty
     let client_id = if client_identity.is_empty() {

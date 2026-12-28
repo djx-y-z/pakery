@@ -24,6 +24,11 @@ impl DhGroup for P256Dh {
     const SK_LEN: usize = 32;
     const PK_LEN: usize = 33;
 
+    fn validate_public_key(pk: &[u8]) -> Result<(), PakeError> {
+        // The one-byte encoding of the identity does not decode either.
+        point_from_bytes(pk).map(drop)
+    }
+
     fn diffie_hellman(sk: &[u8], pk: &[u8]) -> Result<Zeroizing<Vec<u8>>, PakeError> {
         use subtle::ConstantTimeEq;
 

@@ -18,7 +18,8 @@
 //!
 //! - `CpaceGroup::from_bytes` (both groups);
 //! - `DhGroup::diffie_hellman` (bad peer public key, bad/zero secret
-//!   scalar);
+//!   scalar) and `DhGroup::validate_public_key`, which must refuse the same
+//!   public keys;
 //! - `Oprf::server_evaluate` (bad blinded element, bad/zero OPRF key) and
 //!   `OprfClientState::finalize` (bad evaluated element);
 //! - the VOPRF / POPRF types of both suites: the client's public key, the
@@ -133,7 +134,25 @@ fn sweep_dh<D: DhGroup>(v: &GroupVectors) {
     let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
     let (sk, pk) = D::generate_keypair(&mut rng).expect("keypair");
 
+    // OPAQUE checks a key once, and relies on `diffie_hellman` accepting it at
+    // every login afterwards.
+    D::validate_public_key(&pk).expect("a good key");
+    D::diffie_hellman(&sk, &pk).expect("a good key");
+    let shorter = &pk[..pk.len() - 1];
+    let longer = [&pk[..], &[0]].concat();
+    for bad in [&[], shorter, &longer] {
+        assert!(matches!(
+            D::validate_public_key(bad),
+            Err(PakeError::InvalidPoint)
+        ));
+        assert!(matches!(
+            D::diffie_hellman(&sk, bad),
+            Err(PakeError::InvalidPoint)
+        ));
+    }
     for e in bad_points(v) {
+        let result = D::validate_public_key(&h(&e.hex));
+        assert_peer_error(result, e, v, D::PK_LEN, "validate_public_key");
         let result = D::diffie_hellman(&sk, &h(&e.hex));
         assert_peer_error(result, e, v, D::PK_LEN, "diffie_hellman");
     }
