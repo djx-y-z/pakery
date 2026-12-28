@@ -1,4 +1,4 @@
-//! Envelope operations for OPAQUE (RFC 9807 Section 6.3).
+//! Envelope operations for OPAQUE (RFC 9807 Section 4.1).
 
 use alloc::vec::Vec;
 

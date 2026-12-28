@@ -111,11 +111,11 @@ application has to do is listed under
 
 > **ristretto255 is not an RFC 9382 suite.** RFC 9382 defines M and N only for
 > P-256, P-384, P-521, edwards25519 and edwards448, and for other curves its
-> Section 2 says to derive them with RFC 9380 `hash_to_curve`. The ristretto255
-> constants shipped in `pakery_crypto` predate that guidance and follow neither
-> convention, so `Spake2Ristretto255` is **this crate's own suite**: no RFC test
-> vectors apply to it and it has no conformant peer. Use the P-256 suite where
-> cross-implementation interoperability matters.
+> Section 3.2 says to derive them with RFC 9380 `hash_to_curve`. The ristretto255
+> constants in `pakery_crypto` follow neither convention, and `w` goes into the
+> transcript little-endian. So `Spake2Ristretto255` is **this crate's own suite**:
+> no RFC test vectors apply to it and it has no conformant peer. Use the P-256
+> suite where cross-implementation interoperability matters.
 
 ## MSRV
 

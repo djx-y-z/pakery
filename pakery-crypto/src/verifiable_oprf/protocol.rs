@@ -816,8 +816,8 @@ impl<G: VoprfGroup> ClientCore<G> {
     /// and was blinded from the input given here; for the POPRF, that the
     /// tweaked key this `info` and this client's `pkS` give is the one each
     /// state stored. Only then the evaluated elements, the proof encoding and
-    /// the proof itself — so only `Deserialize` of the response and `Verify`
-    /// blame the server.
+    /// the proof itself — so `Deserialize` of the response and `Verify` blame the
+    /// server. `Batch` can be its fault as well: `evaluated` is its list.
     pub(crate) fn finalize<I, E>(
         &self,
         mode: Mode<'_>,

@@ -65,7 +65,9 @@ impl RegistrationResponse {
     }
 }
 
-/// Encrypted envelope containing a nonce and auth tag.
+/// The envelope: a nonce, and a tag that authenticates the credentials. Nothing in
+/// it is encrypted: the client derives its keys again at each login, from the nonce
+/// and from what the OPRF makes of the password.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct Envelope {
     /// Random nonce (Nn bytes).
@@ -117,7 +119,7 @@ pub struct RegistrationRecord {
     pub client_public_key: Vec<u8>,
     /// Masking key for credential response (Nh bytes).
     pub masking_key: Vec<u8>,
-    /// The encrypted envelope (Nn + Nm bytes).
+    /// The envelope (Nn + Nm bytes).
     pub envelope: Envelope,
 }
 
@@ -205,7 +207,7 @@ impl KE1 {
 pub struct CredentialResponse {
     /// Server's long-term public key (Npk bytes).
     pub server_public_key: Vec<u8>,
-    /// The encrypted envelope (Nn + Nm bytes).
+    /// The envelope (Nn + Nm bytes).
     pub envelope: Envelope,
 }
 

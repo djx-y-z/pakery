@@ -100,7 +100,7 @@ What an application has to do itself is listed under
 - `#![forbid(unsafe_code)]`
 - Constant-time comparisons via [`subtle`](https://crates.io/crates/subtle)
 - Secret values zeroized on drop via [`zeroize`](https://crates.io/crates/zeroize)
-- Validated against the RFC 9383 Appendix C.1 test vectors, which cover the
+- Validated against the RFC 9383 Appendix C test vectors, which cover the
   `P256-SHA256-HKDF-SHA256-HMAC-SHA256` ciphersuite
 
 > **ristretto255 is not an RFC 9383 suite.** Like RFC 9382, RFC 9383 defines M

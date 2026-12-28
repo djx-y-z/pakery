@@ -89,12 +89,12 @@ application has to do, is listed under
   ristretto255 suite (Appendix B.3)
 
 > **The P-256 suite is not the draft's P-256 suite.** `pakery_crypto::CpaceP256`
-> uses its own DSI (`CPaceP256`) and SHA-512, because CPace requires a hash
-> output of at least twice the field size. It therefore differs from the draft's
-> `CPACE-P256_XMD:SHA-256_SSWU_NU_`, the draft's positive vectors do not apply
-> to it, and it has no conformant peer. Its point-validation vectors do apply
-> and are exercised. Use the ristretto255 suite where cross-implementation
-> interoperability matters.
+> differs from the draft's `CPACE-P256_XMD:SHA-256_SSWU_NU_-SHA256` in its hash
+> (SHA-512), its DSI (`CPaceP256`), its mapping to the curve, and in what it takes
+> from `K`: the whole point, not only the x-coordinate. So it has no conformant
+> peer, and the draft's positive vectors do not apply to it. Its point-validation
+> vectors do apply and are exercised. Use the ristretto255 suite where
+> cross-implementation interoperability matters.
 
 ## MSRV
 

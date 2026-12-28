@@ -85,9 +85,10 @@
 //! - **Derive the bytes with a PRF under a key only the client holds.** For
 //!   example HMAC-SHA-512 under a secret of at least 128 bits, over a context
 //!   that names the suite, the mode, the server's public key and (for the
-//!   POPRF) the `info`, followed by the input. Never derive the blind from the
-//!   input or other public or server-known data alone: anyone holding the
-//!   transcript could then test guesses for the input offline.
+//!   POPRF) the `info`, followed by the input. Put the length in front of each of
+//!   them, so that no two contexts give the same bytes. Never derive the blind
+//!   from the input or other public or server-known data alone: anyone holding
+//!   the transcript could then test guesses for the input offline.
 //! - **Never use the same bytes for two different inputs**, and supply 64
 //!   uniform bytes, not 32 zero-padded ones.
 //! - **Repeated requests are linkable, by design.** The same `(input, blind)`
@@ -98,7 +99,7 @@
 //!   server does not learn anything about the client input x, even with
 //!   unbounded computation". With a derived blind that rests instead on the
 //!   PRF and its key. An adversary who can compute discrete logs still cannot
-//!   link or open requests without that key; anyone who later learns the key
+//!   open a request without that key; anyone who later learns the key
 //!   can recompute every past blind and test input guesses against every
 //!   recorded blinded element, with no group assumption broken. Protect the
 //!   key like a long-term secret.
@@ -132,11 +133,11 @@
 //!   RFC 9497 §4 asks applications to take caution with the 128-bit-security
 //!   suites, which both of these are.
 //! - **Quantum adversaries.** Verifiability and pseudorandomness rest on
-//!   discrete-logarithm-type assumptions (§7.2.2 reduces both POPRF
-//!   assumptions to q-DL in the algebraic group model). An adversary able to
-//!   compute discrete logs can recover `skS` from `pkS` and then compute or
-//!   forge any evaluation. It cannot recover inputs blinded with random
-//!   blinds: that secrecy is unconditional (§7.1).
+//!   discrete-logarithm-type assumptions (§7.2.2: that of the VOPRF and that of
+//!   the POPRF both reduce to q-DL in the algebraic group model). An adversary
+//!   able to compute discrete logs can recover `skS` from `pkS` and then
+//!   compute or forge any evaluation. It cannot recover inputs blinded with
+//!   random blinds: that secrecy is unconditional (§7.1).
 //! - **Hedged proof nonce.** RFC 9497 §2.2.1 draws the DLEQ proof's nonce `r`
 //!   with `RandomScalar`. Two proofs that share `r` reveal the key — in the
 //!   POPRF even under different `info` — and a plain random draw repeats
@@ -156,10 +157,11 @@
 //!   public data and uses the same constant-time operations.
 //! - **Zeroization.** Secret keys and client states are wiped on drop, and
 //!   intermediate secrets (tweaked keys, inverses, nonces, unblinded elements,
-//!   hashed inputs) live in `Zeroizing` buffers. So do the points of the
-//!   elements that are sent: their encoding is public, but their coordinates
-//!   show how they were computed. Scalars and points of the underlying curve
-//!   crates are `Copy`, so wiping is best-effort.
+//!   the elements that inputs hash to) live in `Zeroizing` buffers. So do the
+//!   points of the elements that are sent: their encoding is public, but their
+//!   coordinates show how they were computed. Scalars and points of the
+//!   underlying curve crates are `Copy`, and what those crates hold while they
+//!   hash to the curve is their own, so wiping is best-effort.
 //!
 //! [RFC 9497]: https://www.rfc-editor.org/rfc/rfc9497
 //! [JKK14]: https://doi.org/10.1007/978-3-662-45608-8_13

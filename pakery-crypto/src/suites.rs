@@ -25,13 +25,20 @@ impl pakery_cpace::CpaceCiphersuite for CpaceRistretto255 {
 ///
 /// # Not the draft's P-256 suite
 ///
-/// This suite deliberately differs from draft-irtf-cfrg-cpace's
-/// `CPACE-P256_XMD:SHA-256_SSWU_NU_`: it uses the DSI `CPaceP256` and SHA-512
-/// rather than SHA-256, because CPace needs a hash output of at least twice
-/// the field size (64 bytes for P-256) to derive the generator.
+/// This suite differs from draft-irtf-cfrg-cpace's
+/// `CPACE-P256_XMD:SHA-256_SSWU_NU_-SHA256` in four ways:
 ///
-/// The consequence is that **no conformant CPace P-256 implementation will
-/// interoperate with it**, and the draft's positive test vectors do not apply.
+/// - It makes the generator as the draft does for ristretto255 (Section 8.3):
+///   from a hash of twice the field size, 64 bytes here, that is then mapped to
+///   the curve. The draft gives the generator string to `encode_to_curve` for
+///   P-256 (Section 8.4).
+/// - The hash is therefore SHA-512, not SHA-256.
+/// - The DSI is `CPaceP256`.
+/// - The key is derived from all of the shared point `K`, not only from its
+///   x-coordinate.
+///
+/// So **no conformant CPace P-256 implementation interoperates with it**, and the
+/// draft's positive test vectors do not apply.
 /// Its point-validation vectors are suite-independent and are exercised. Use
 /// [`CpaceRistretto255`] where cross-implementation interoperability matters.
 #[cfg(all(feature = "cpace", feature = "p256"))]
@@ -56,14 +63,15 @@ impl pakery_cpace::CpaceCiphersuite for CpaceP256 {
 /// # Not an RFC 9382 suite
 ///
 /// RFC 9382 defines M and N only for P-256, P-384, P-521, edwards25519 and
-/// edwards448; ristretto255 is not among them. For other groups its Section 2
+/// edwards448; ristretto255 is not among them. For other groups its Section 3.2
 /// says to derive the points with RFC 9380 `hash_to_curve` from a seed of the
 /// form `"M SPAKE2 seed OID x"`. The constants this suite uses
 /// ([`crate::SPAKE2_M_COMPRESSED`], [`crate::SPAKE2_N_COMPRESSED`]) follow
 /// neither that recipe nor RFC 9382 Appendix A's, so they are **this crate's
-/// own**: no RFC 9382 test vector applies to this suite and it has no
-/// conformant peer. Use [`Spake2P256`] where cross-implementation
-/// interoperability matters.
+/// own**. The suite also writes `w` into the transcript in ristretto255's
+/// little-endian encoding, where RFC 9382 Section 3.3 has big-endian. So no RFC
+/// 9382 test vector applies to it and it has no conformant peer. Use
+/// [`Spake2P256`] where cross-implementation interoperability matters.
 #[cfg(all(feature = "spake2", feature = "ristretto255"))]
 pub struct Spake2Ristretto255;
 
@@ -106,8 +114,10 @@ impl pakery_spake2::Spake2Ciphersuite for Spake2P256 {
 /// RFC 9383, like RFC 9382, defines M and N only for P-256, P-384, P-521,
 /// edwards25519 and edwards448. This suite reuses the same non-standard
 /// ristretto255 constants as [`Spake2Ristretto255`], so it is **this crate's
-/// own**: no RFC 9383 test vector applies to it and it has no conformant peer.
-/// Use [`Spake2PlusP256`] where cross-implementation interoperability matters.
+/// own**. It writes `w0` into the transcript in ristretto255's little-endian
+/// encoding; RFC 9383 names no byte order. No RFC 9383 test vector applies to it
+/// and it has no conformant peer. Use [`Spake2PlusP256`] where
+/// cross-implementation interoperability matters.
 #[cfg(all(feature = "spake2plus", feature = "ristretto255"))]
 pub struct Spake2PlusRistretto255;
 

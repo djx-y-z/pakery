@@ -289,7 +289,9 @@ macro_rules! voprf_types {
             ///
             /// As [`finalize`](Self::finalize), and
             /// [`Batch`](crate::verifiable_oprf::VoprfError::Batch) if the
-            /// three lists differ in length, are empty, or exceed 65535.
+            /// three lists differ in length, are empty, or exceed 65535. The
+            /// evaluated elements are the server's, so a wrong number of them is
+            /// the server's fault.
             pub fn finalize_batch<I: AsRef<[u8]>, E: AsRef<[u8]>>(
                 &self,
                 states: &[$state],
@@ -653,7 +655,9 @@ macro_rules! poprf_types {
             ///
             /// As [`finalize`](Self::finalize), and
             /// [`Batch`](crate::verifiable_oprf::VoprfError::Batch) if the
-            /// three lists differ in length, are empty, or exceed 65535.
+            /// three lists differ in length, are empty, or exceed 65535. The
+            /// evaluated elements are the server's, so a wrong number of them is
+            /// the server's fault.
             pub fn finalize_batch<I: AsRef<[u8]>, E: AsRef<[u8]>>(
                 &self,
                 states: &[$state],

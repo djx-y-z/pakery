@@ -96,7 +96,9 @@ impl<C: OpaqueCiphersuite> ClientRegistrationState<C> {
     ///
     /// # Security
     ///
-    /// Using a non-random nonce completely breaks envelope confidentiality.
+    /// The client's private key and its export key are derived from this nonce and
+    /// from what the OPRF makes of the password. With a nonce that is used again, the
+    /// client gets the same keys when it registers the same password again.
     /// This method is gated behind the `test-utils` feature.
     #[cfg(feature = "test-utils")]
     pub fn finish_with_nonce(

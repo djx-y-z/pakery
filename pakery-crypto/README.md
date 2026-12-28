@@ -60,7 +60,7 @@ is nothing to pair up and nothing to get wrong. (Before `0.6.0` the length was
 a constant on the parameter set, which needed a second alias
 `Argon2idKsfNh32` for SHA-256 suites — and before `0.5.0`, `OpaqueP256Argon2`
 was wired to the wrong one.) For other cost settings, implement
-`Argon2Params` and use `Argon2idKsfWithParams`.
+`Argon2Params` and use `Argon2idKsfWithParams`, both in `pakery_crypto::ksf`.
 
 ### Pre-built ciphersuites
 
@@ -80,6 +80,10 @@ group feature.
 | `OpaqueP256` | `opaque` + `p256` | OPAQUE, P-256 + SHA-256, **identity KSF** |
 | `OpaqueRistretto255Argon2` | `opaque` + `ristretto255` + `argon2` | OPAQUE, Ristretto255 + SHA-512 + Argon2id |
 | `OpaqueP256Argon2` | `opaque` + `p256` + `argon2` | OPAQUE, P-256 + SHA-256 + Argon2id |
+
+`CpaceP256`, `Spake2Ristretto255` and `Spake2PlusRistretto255` are pakery's own
+suites. No standard defines them, so they only work with pakery on both sides.
+Their documentation says how they differ.
 
 The two identity-KSF OPAQUE suites apply **no password hardening** and exist
 for testing and for matching RFC 9807 test vectors. Production deployments

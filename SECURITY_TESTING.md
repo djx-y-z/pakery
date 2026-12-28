@@ -28,7 +28,7 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
   |---|---|---|
   | CPace | draft-21 App. B.3 | none -- suite deviates from the draft |
   | SPAKE2 | none -- not an RFC 9382 suite | RFC 9382 App. B |
-  | SPAKE2+ | none -- not an RFC 9383 suite | RFC 9383 App. C.1 |
+  | SPAKE2+ | none -- not an RFC 9383 suite | RFC 9383 App. C |
   | OPAQUE | RFC 9807 App. C.1.1/C.1.2, C.2.1 | RFC 9807 App. C.1.5/C.1.6, C.2.3 |
 
   The tests run on the suites that `pakery-crypto` ships, not on copies of
@@ -114,7 +114,7 @@ encodings across every entry point.
 - **Where:** `pakery-tests/vectors/negative_vectors.json` +
   `tests/negative_vectors.rs`; CPace official vectors in
   `cpace_vectors.rs` / `cpace_p256_vectors.rs`.
-- **Coverage:** all 29 RFC 9496 A.2 invalid ristretto255 encodings, 6
+- **Coverage:** all 29 RFC 9496 A.2 invalid ristretto255 encodings, 7
   constructed bad P-256 encodings, zero + non-canonical scalars — driven
   through `from_bytes`, DH, OPRF evaluate/finalize, every
   SPAKE2/SPAKE2+/OPAQUE step, and every VOPRF / POPRF entry point that takes

@@ -16,7 +16,7 @@ fn append_lv(buf: &mut Vec<u8>, data: &[u8]) {
     buf.extend_from_slice(data);
 }
 
-/// Build the SPAKE2 transcript TT per RFC 9382 §4.
+/// Build the SPAKE2 transcript TT per RFC 9382 §3.3.
 ///
 /// ```text
 /// TT = len(A)  || A

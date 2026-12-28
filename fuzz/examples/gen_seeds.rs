@@ -7,7 +7,7 @@
 //! ```
 //!
 //! Seeds are valid protocol messages: the RFC 9807 test-vector messages
-//! (D.1.1, the same hex as `pakery-tests/tests/opaque_vectors.rs`) plus
+//! (C.1.1, the same hex as `pakery-tests/tests/opaque_vectors.rs`) plus
 //! messages from deterministic honest flows for both ciphersuites.
 //!
 //! Deliberately NOT seeded: valid confirmation-MAC pairs for the

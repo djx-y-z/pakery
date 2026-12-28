@@ -18,8 +18,10 @@ use core::fmt;
 /// blamed by [`Deserialize`](Self::Deserialize) (a malformed evaluated element
 /// or proof) and by [`Verify`](Self::Verify) (a well-formed response that does
 /// not verify); `InputMismatch`, [`InvalidInput`](Self::InvalidInput) (a
-/// zeroized state, or an `info` whose tweaked key is the identity) and the
-/// length and batch errors concern the caller's own arguments.
+/// zeroized state, or an `info` whose tweaked key is the identity) and
+/// [`InputTooLong`](Self::InputTooLong) concern the caller's own arguments.
+/// [`Batch`](Self::Batch) can be either's fault: `finalize_batch` also returns it
+/// when the server sent another number of elements than it was asked for.
 ///
 /// Errors are deliberately coarse. None of them carries data, and none of them
 /// distinguishes *which* element of a batch failed.
