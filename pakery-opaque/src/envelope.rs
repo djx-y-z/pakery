@@ -49,8 +49,11 @@ pub fn build_cleartext_credentials(
 }
 
 /// Helper to build info = concat(nonce, label) for envelope key derivation.
-fn envelope_info(nonce: &[u8], label: &[u8]) -> Vec<u8> {
-    let mut info = Vec::with_capacity(nonce.len() + label.len());
+///
+/// Wiped for [`recover`]: there the nonce is what the client has just unmasked, so
+/// after a wrong password it depends on that password.
+fn envelope_info(nonce: &[u8], label: &[u8]) -> Zeroizing<Vec<u8>> {
+    let mut info = Zeroizing::new(Vec::with_capacity(nonce.len() + label.len()));
     info.extend_from_slice(nonce);
     info.extend_from_slice(label);
     info
@@ -127,6 +130,10 @@ pub fn store<C: OpaqueCiphersuite>(
 /// Recover: Open an envelope during login.
 ///
 /// Returns `(client_private_key, client_public_key, export_key)`.
+///
+/// If the envelope does not open, everything computed on the way is wiped (RFC 9807
+/// Section 4.1.3). That includes what would be public after the right password: the
+/// public keys and the nonce then depend on the wrong one.
 #[allow(clippy::type_complexity)]
 pub fn recover<C: OpaqueCiphersuite>(
     randomized_pwd: &[u8],
@@ -153,6 +160,7 @@ pub fn recover<C: OpaqueCiphersuite>(
 
     // (client_private_key, client_public_key) = DeriveAuthKeyPair(seed)
     let (client_private_key, client_public_key) = C::Dh::derive_keypair(&seed)?;
+    let mut client_public_key = Zeroizing::new(client_public_key);
 
     // Resolve identities
     let client_id = if client_identity.is_empty() {
@@ -166,17 +174,25 @@ pub fn recover<C: OpaqueCiphersuite>(
         server_identity
     };
 
-    let cleartext_creds = build_cleartext_credentials(server_public_key, server_id, client_id)?;
+    let cleartext_creds = Zeroizing::new(build_cleartext_credentials(
+        server_public_key,
+        server_id,
+        client_id,
+    )?);
 
     // Verify auth_tag
-    let mut mac_input = Vec::with_capacity(nonce.len() + cleartext_creds.len());
+    let mut mac_input = Zeroizing::new(Vec::with_capacity(nonce.len() + cleartext_creds.len()));
     mac_input.extend_from_slice(nonce);
     mac_input.extend_from_slice(&cleartext_creds);
 
     C::Mac::verify(&auth_key, &mac_input, &envelope.auth_tag)
         .map_err(|_| OpaqueError::EnvelopeRecoveryError)?;
 
-    Ok((client_private_key, client_public_key, export_key))
+    Ok((
+        client_private_key,
+        core::mem::take(&mut *client_public_key),
+        export_key,
+    ))
 }
 
 #[cfg(test)]
