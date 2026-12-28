@@ -8,35 +8,15 @@
 #![cfg(feature = "p256")]
 
 use pakery_core::crypto::dh::DhGroup;
-use pakery_core::crypto::IdentityKsf;
-use pakery_crypto::{HkdfSha256, HmacSha256, P256Dh, P256Oprf, Sha256Hash};
+use pakery_crypto::P256Dh;
 use pakery_opaque::messages::CredentialResponse;
 use pakery_opaque::{
     ClientLogin, ClientRecord, ClientRegistration, OpaqueCiphersuite, OpaqueError,
     RegistrationRecord, RegistrationRequest, ServerLogin, ServerRegistration, ServerSetup, KE1,
 };
 
-/// OPAQUE ciphersuite: P-256 + SHA-256 + IdentityKSF.
-struct OpaqueP256Sha256;
-
-impl OpaqueCiphersuite for OpaqueP256Sha256 {
-    type Hash = Sha256Hash;
-    type Kdf = HkdfSha256;
-    type Mac = HmacSha256;
-    type Dh = P256Dh;
-    type Oprf = P256Oprf;
-    type Ksf = IdentityKsf;
-
-    const NN: usize = 32;
-    const NSEED: usize = 32;
-    const NOE: usize = 33;
-    const NOK: usize = 32;
-    const NM: usize = 32;
-    const NH: usize = 32;
-    const NPK: usize = 33;
-    const NSK: usize = 32;
-    const NX: usize = 32;
-}
+/// The ready-made suite and not a copy of it, so that the vectors check its constants too.
+type OpaqueP256Sha256 = pakery_crypto::OpaqueP256;
 
 /// Deterministic RNG that returns pre-determined bytes, one scalar at a time.
 struct SequentialRng {
@@ -742,7 +722,7 @@ fn login_roundtrip_with_explicit_identities() {
     let reg_response =
         ServerRegistration::<OpaqueP256Sha256>::start(&setup, &reg_request, b"user1").unwrap();
     let (record, export_key_reg) = reg_state
-        .finish(&reg_response, b"alice", b"bob", &mut rng)
+        .finish(&reg_response, b"bob", b"alice", &mut rng)
         .unwrap();
     let record = ServerRegistration::<OpaqueP256Sha256>::finish(record).unwrap();
 
@@ -754,14 +734,14 @@ fn login_roundtrip_with_explicit_identities() {
         &ke1,
         b"user1",
         b"test-context",
-        b"alice",
         b"bob",
+        b"alice",
         &mut rng,
     )
     .unwrap();
 
     let (ke3, client_session_key, export_key_login) = client_state
-        .finish(&ke2, b"test-context", b"alice", b"bob")
+        .finish(&ke2, b"test-context", b"bob", b"alice")
         .unwrap();
 
     let server_session_key = server_state.finish(&ke3).unwrap();

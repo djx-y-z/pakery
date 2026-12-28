@@ -1,6 +1,6 @@
 //! SPAKE2+ tests for P-256 + SHA-256.
 //!
-//! Includes RFC 9383 Appendix C.1 test vectors (SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256).
+//! Includes RFC 9383 Appendix C test vectors (SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256).
 #![cfg(feature = "p256")]
 
 use pakery_core::crypto::{CpaceGroup, Hash};
@@ -9,21 +9,10 @@ use pakery_crypto::{
     SPAKE2_P256_N_COMPRESSED,
 };
 use pakery_spake2plus::registration::compute_verifier;
-use pakery_spake2plus::{Prover, Spake2PlusCiphersuite, Verifier};
+use pakery_spake2plus::{Prover, Spake2PlusError, Verifier};
 
-/// SPAKE2+ ciphersuite: P-256 + SHA-256.
-struct Spake2PlusP256Sha256;
-
-impl Spake2PlusCiphersuite for Spake2PlusP256Sha256 {
-    type Group = P256Group;
-    type Hash = Sha256Hash;
-    type Kdf = HkdfSha256;
-    type Mac = HmacSha256;
-
-    const NH: usize = 32;
-    const M_BYTES: &'static [u8] = &SPAKE2_P256_M_COMPRESSED;
-    const N_BYTES: &'static [u8] = &SPAKE2_P256_N_COMPRESSED;
-}
+/// The ready-made suite and not a copy of it, so that the vectors check its constants too.
+type Spake2PlusP256Sha256 = pakery_crypto::Spake2PlusP256;
 
 type P = Prover<Spake2PlusP256Sha256>;
 type V = Verifier<Spake2PlusP256Sha256>;
@@ -63,7 +52,7 @@ fn password_to_scalars(
 }
 
 // ============================================================================
-// RFC 9383 Appendix C.1 — SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256
+// RFC 9383 Appendix C — SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256
 // ============================================================================
 
 const RFC_CONTEXT: &[u8] = b"SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256 Test Vectors";
@@ -427,10 +416,11 @@ fn test_invalid_point_rejection_prover() {
     let mut garbage = [0xffu8; 33];
     garbage[0] = 0x02;
     let dummy_mac = [0u8; 32];
-    assert!(
-        prover_state.finish(&garbage, &dummy_mac).is_err(),
-        "Garbage bytes must be rejected as shareV"
-    );
+    // Not ConfirmationFailed, which the dummy MAC would give later.
+    assert!(matches!(
+        prover_state.finish(&garbage, &dummy_mac),
+        Err(Spake2PlusError::InvalidPoint)
+    ));
 }
 
 // --- Invalid point rejection (Verifier receives garbage shareP) ---
@@ -482,7 +472,8 @@ fn test_identity_z_rejection() {
     let dummy_mac = [0u8; 32];
 
     let result = prover_state.finish(&crafted_sv_bytes, &dummy_mac);
-    assert!(result.is_err(), "Identity Z must be rejected");
+    // Not ConfirmationFailed, which the dummy MAC would give later.
+    assert!(matches!(result, Err(Spake2PlusError::IdentityPoint)));
 }
 
 // --- Verifier-first confirmation order ---

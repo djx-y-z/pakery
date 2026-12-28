@@ -20,8 +20,9 @@ every pull request, 4 scheduled fuzzing, 5 differential tests of OPAQUE,
   wrong-password / tampered-MAC / garbage-bytes / identity-point negative
   tests; count them with `cargo test -p pakery-tests --all-features`).
   The other three have no vectors to run, because no standard defines the
-  suite -- each is covered by round-trip and property tests instead, and each
-  says so in its own test-file header:
+  suite -- each is covered by round-trip and property tests instead, and by
+  known answers, which are the output of `0.6.3`. Each says so in its own
+  test-file header:
 
   | | ristretto255 | P-256 |
   |---|---|---|

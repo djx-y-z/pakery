@@ -1,29 +1,16 @@
 //! SPAKE2 tests for Ristretto255 + SHA-512.
 //!
 //! RFC 9382 has no Ristretto255 test vectors (only P256-SHA256),
-//! so we test round-trip consistency and constant verification.
+//! so we test round-trip consistency, constant verification and known answers.
 
 use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_core::SharedSecret;
-use pakery_crypto::{
-    HkdfSha512, HmacSha512, Ristretto255Group, Sha512Hash, SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED,
-};
+use pakery_crypto::{Ristretto255Group, Sha512Hash, SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED};
 use pakery_spake2::transcript::derive_key_schedule;
-use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite, Spake2Error, Spake2Unconfirmed};
+use pakery_spake2::{PartyA, PartyB, Spake2Error, Spake2Unconfirmed};
 
-/// SPAKE2 ciphersuite: Ristretto255 + SHA-512.
-struct Spake2Ristretto255Sha512;
-
-impl Spake2Ciphersuite for Spake2Ristretto255Sha512 {
-    type Group = Ristretto255Group;
-    type Hash = Sha512Hash;
-    type Kdf = HkdfSha512;
-    type Mac = HmacSha512;
-
-    const NH: usize = 64;
-    const M_BYTES: &'static [u8] = &SPAKE2_M_COMPRESSED;
-    const N_BYTES: &'static [u8] = &SPAKE2_N_COMPRESSED;
-}
+/// The ready-made suite and not a copy of it, so that a wrong constant in it shows here.
+type Spake2Ristretto255Sha512 = pakery_crypto::Spake2Ristretto255;
 
 type A = PartyA<Spake2Ristretto255Sha512>;
 type B = PartyB<Spake2Ristretto255Sha512>;
@@ -124,6 +111,31 @@ fn test_wrong_password_gives_no_key() {
     for key in confirm_both(output_a, output_b) {
         assert!(matches!(key, Err(Spake2Error::ConfirmationFailed)));
     }
+}
+
+// --- Fixed answers ---
+
+/// RFC 9382 has no vectors for this suite, and both sides of the other tests take
+/// their constants from the same place. These values were computed with the released
+/// 0.6.3: another one here means that this version cannot talk to the ones before.
+#[test]
+fn the_answers_are_those_of_0_6_3() {
+    let [w, x, y] =
+        [&b"password"[..], b"fixed scalar x", b"fixed scalar y"].map(password_to_scalar);
+    let (pa, a) = A::start_with_scalar(&w, &x, b"alice", b"bob", b"aad").unwrap();
+    let (pb, b) = B::start_with_scalar(&w, &y, b"alice", b"bob", b"aad").unwrap();
+    let (a, b) = (a.finish(&pb).unwrap(), b.finish(&pa).unwrap());
+    assert_eq!(
+        [a.confirmation_mac(), b.confirmation_mac()].map(hex::encode),
+        [
+            "944b431213ddd3f70da5bcbcd2a1ff1230911bbade2ef5621734a8de24189ddd7c8041086ebb5088f5cb62ea58f41398650f0f68ee0c5577199363e7c76eca1c",
+            "f5c1afc68ffecdeecdecab3c39eac953825ba3dbd76df9ee521e778a98dff1c9723d70494c97696a39788e7ba419ca8fe3f2bc64f68b348dfdc332d96a9ced89",
+        ]
+    );
+    assert_eq!(
+        hex::encode(agreed_key(a, b).as_bytes()),
+        "7c2491833252416bb345b6cbff9a0ebc0b05e72693ee97d0deff48cba5fcdae7"
+    );
 }
 
 // --- Deterministic replay ---

@@ -1,9 +1,8 @@
 //! CPace tests for P-256 + SHA-512.
 //!
-//! CPace P-256 uses SHA-512 because hash output must be >= 2*field_size (64 bytes).
-//! Our suite differs from the draft's CPACE-P256_XMD:SHA-256_SSWU_NU_ suite
-//! (different DSI and hash), so the draft's positive vectors do not apply and
-//! we test round-trip consistency instead.
+//! Our suite differs from the draft's CPACE-P256_XMD:SHA-256_SSWU_NU_-SHA256 (see
+//! the documentation of `CpaceP256`), so the draft's positive vectors do not
+//! apply. We test round-trip consistency and known answers instead.
 //!
 //! The draft's *point-validation* vectors DO apply: they exercise SEC1
 //! decoding and the identity check, which are suite-independent. The
@@ -16,18 +15,79 @@
 use pakery_core::crypto::CpaceGroup;
 use pakery_cpace::transcript::CpaceMode;
 use pakery_cpace::{CpaceError, CpaceInitiator, CpaceResponder};
-use pakery_crypto::{P256Group, Sha512Hash};
+use pakery_crypto::P256Group;
 
-/// CPace ciphersuite: P-256 + SHA-512.
-struct CpaceP256Sha512;
+/// The ready-made suite and not a copy of it, so that a wrong constant in it shows here.
+type CpaceP256Sha512 = pakery_crypto::CpaceP256;
 
-impl pakery_cpace::CpaceCiphersuite for CpaceP256Sha512 {
-    type Group = P256Group;
-    type Hash = Sha512Hash;
+// --- Fixed answers ---
 
-    const DSI: &'static [u8] = b"CPaceP256";
-    const HASH_BLOCK_SIZE: usize = 128; // SHA-512
-    const FIELD_SIZE_BYTES: usize = 32;
+/// Fills every request with one byte.
+struct Fixed(u8);
+
+impl rand_core::TryRng for Fixed {
+    type Error = core::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        unimplemented!()
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        unimplemented!()
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        dst.fill(self.0);
+        Ok(())
+    }
+}
+
+impl rand_core::TryCryptoRng for Fixed {}
+
+/// The draft has no vectors for this suite, and both sides of the tests below take
+/// their constants from the same place. These values were computed with the released
+/// 0.6.3: another one here means that this version cannot talk to the ones before.
+#[test]
+fn the_answers_are_those_of_0_6_3() {
+    let run = |mode| {
+        let (ya, state) = CpaceInitiator::<CpaceP256Sha512>::start(
+            b"password",
+            b"channel",
+            b"session",
+            b"ad a",
+            &mut Fixed(0x11),
+        )
+        .unwrap();
+        let (yb, responder) = CpaceResponder::<CpaceP256Sha512>::respond(
+            &ya,
+            b"password",
+            b"channel",
+            b"session",
+            b"ad a",
+            b"ad b",
+            mode,
+            &mut Fixed(0x22),
+        )
+        .unwrap();
+        let initiator = state.finish(&yb, b"ad b", mode).unwrap();
+        assert_eq!(initiator.isk, responder.isk);
+        assert_eq!(initiator.session_id, responder.session_id);
+        [
+            hex::encode(initiator.isk.as_bytes()),
+            hex::encode(&*initiator.session_id),
+        ]
+    };
+    assert_eq!(
+        run(CpaceMode::InitiatorResponder),
+        [
+            "4736ead82ce127a2679cbe5ee0821484b8f7dd77d11a4631ef58b2887292ebc1fb06e587f010a44cfc0fc0c4d9137d7c7c56d1e6f3c9e630b20f3af0bb19506b",
+            "4425336826b4d0df25914104ae1af9ea2755423828dfbfd75751c6db222571d49743c48394c7ec7c311735f23938a85a747b21b2994719651ed789d9cdf182b0",
+        ]
+    );
+    assert_eq!(
+        run(CpaceMode::Symmetric),
+        [
+            "e4f1b22814af2521e60bcaed20b596e18357b803d6c208ee4204a0957e3e4b23ea2ea14511c1d6dc126662210a74741198d62ef1ce0c3300a108603eda40c2c3",
+            "4061fd5fb88ee0628ab7bf8e9f59892a56834a1f79ac1a3cf5ebca24a9dd2ac285d6fcf4daf24b9905d96a9b822217c308de13f94006547bcef77cc923a502c1",
+        ]
+    );
 }
 
 // --- Full round-trip (InitiatorResponder mode) ---

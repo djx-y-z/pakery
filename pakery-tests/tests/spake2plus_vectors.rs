@@ -1,28 +1,15 @@
 //! SPAKE2+ tests for Ristretto255 + SHA-512.
 //!
 //! RFC 9383 has no Ristretto255 test vectors (only P256-SHA256),
-//! so we test round-trip consistency and protocol correctness.
+//! so we test round-trip consistency, protocol correctness and known answers.
 
 use pakery_core::crypto::{CpaceGroup, Hash};
-use pakery_crypto::{
-    HkdfSha512, HmacSha512, Ristretto255Group, Sha512Hash, SPAKE2_M_COMPRESSED, SPAKE2_N_COMPRESSED,
-};
+use pakery_crypto::{Ristretto255Group, Sha512Hash, SPAKE2_N_COMPRESSED};
 use pakery_spake2plus::registration::compute_verifier;
-use pakery_spake2plus::{Prover, Spake2PlusCiphersuite, Verifier};
+use pakery_spake2plus::{Prover, Spake2PlusError, Verifier};
 
-/// SPAKE2+ ciphersuite: Ristretto255 + SHA-512.
-struct Spake2PlusRistretto255Sha512;
-
-impl Spake2PlusCiphersuite for Spake2PlusRistretto255Sha512 {
-    type Group = Ristretto255Group;
-    type Hash = Sha512Hash;
-    type Kdf = HkdfSha512;
-    type Mac = HmacSha512;
-
-    const NH: usize = 64;
-    const M_BYTES: &'static [u8] = &SPAKE2_M_COMPRESSED;
-    const N_BYTES: &'static [u8] = &SPAKE2_N_COMPRESSED;
-}
+/// The ready-made suite and not a copy of it, so that a wrong constant in it shows here.
+type Spake2PlusRistretto255Sha512 = pakery_crypto::Spake2PlusRistretto255;
 
 type P = Prover<Spake2PlusRistretto255Sha512>;
 type V = Verifier<Spake2PlusRistretto255Sha512>;
@@ -161,6 +148,37 @@ fn test_wrong_password_confirmation_fails() {
     );
 }
 
+// --- Fixed answers ---
+
+/// RFC 9383 has no vectors for this suite, and both sides of the other tests take
+/// their constants from the same place. These values were computed with the released
+/// 0.6.3: another one here means that this version cannot talk to the ones before.
+#[test]
+fn the_answers_are_those_of_0_6_3() {
+    let (w0, w1) = password_to_scalars(b"password");
+    let (x, _) = password_to_scalars(b"fixed scalar x");
+    let (y, _) = password_to_scalars(b"fixed scalar y");
+    let l = compute_verifier::<Spake2PlusRistretto255Sha512>(&w1);
+    let (share_p, prover) =
+        P::start_with_scalar(&w0, &w1, &x, b"context", b"client", b"server").unwrap();
+    let (share_v, confirm_v, verifier) =
+        V::start_with_scalar(&share_p, &w0, &l, &y, b"context", b"client", b"server").unwrap();
+    let prover = prover.finish(&share_v, &confirm_v).unwrap();
+    let verifier = verifier.finish(&prover.confirm_p).unwrap();
+    assert_eq!(prover.session_key, verifier.session_key);
+    assert_eq!(
+        [&confirm_v, &prover.confirm_p].map(hex::encode),
+        [
+            "ffb3d591a60479b56ff0003ec2a0e033d4e43f4aea51ecf79bb0eed9ec3b3501e71dd6aefe1185cdd242947d8886b188caad3c17bc41ad49f54dd07b0a97ef9f",
+            "61d18ff555e22cda40908d7c92efefd375f7c7519a04879cdf02aed16ba78918b26ebdc7e8416430e005c31f6faefb6b157bc5e3c3ae234ab1ed1622f3b41d74",
+        ]
+    );
+    assert_eq!(
+        hex::encode(prover.session_key.as_bytes()),
+        "81bc696f6f02ba8cc9109156d6b8fa342f03aa3502d8811ba57620b07da221f8a47fda633a13b740565218525315309224e8fa3d6a2562f0e5d5b7e12723151c"
+    );
+}
+
 // --- Deterministic replay ---
 
 #[test]
@@ -230,16 +248,17 @@ fn test_invalid_point_rejection_prover() {
     // Garbage bytes should be rejected as shareV
     let garbage = [0xffu8; 32];
     let dummy_mac = [0u8; 64];
-    assert!(
-        prover_state.finish(&garbage, &dummy_mac).is_err(),
-        "Garbage bytes must be rejected as shareV"
-    );
+    // Not ConfirmationFailed, which the dummy MAC would give later.
+    assert!(matches!(
+        prover_state.finish(&garbage, &dummy_mac),
+        Err(Spake2PlusError::InvalidPoint)
+    ));
 }
 
 #[test]
 fn test_invalid_point_rejection_verifier() {
     let (w0, _w1) = password_to_scalars(b"password");
-    let l_bytes = [0u8; 32]; // identity point for L (will be decoded but cause issues)
+    let l_bytes = [0u8; 32]; // the identity, which is not what is refused here
 
     let context = b"test";
     let id_prover = b"client";
@@ -257,7 +276,7 @@ fn test_invalid_point_rejection_verifier() {
         id_verifier,
         &mut rng,
     );
-    assert!(result.is_err(), "Garbage bytes must be rejected as shareP");
+    assert!(matches!(result.err(), Some(Spake2PlusError::InvalidPoint)));
 }
 
 // --- Identity Z/V rejection ---
@@ -282,7 +301,8 @@ fn test_identity_z_rejection() {
     let dummy_mac = [0u8; 64];
 
     let result = prover_state.finish(&crafted_sv_bytes, &dummy_mac);
-    assert!(result.is_err(), "Identity Z must be rejected");
+    // Not ConfirmationFailed, which the dummy MAC would give later.
+    assert!(matches!(result, Err(Spake2PlusError::IdentityPoint)));
 }
 
 // --- Encoding test ---

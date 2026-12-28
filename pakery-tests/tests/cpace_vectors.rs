@@ -17,17 +17,8 @@ use pakery_cpace::{CpaceError, CpaceInitiator, CpaceResponder};
 
 use pakery_crypto::{Ristretto255Group, Sha512Hash};
 
-/// CPace ciphersuite: Ristretto255 + SHA-512.
-struct CpaceRistretto255Sha512;
-
-impl pakery_cpace::CpaceCiphersuite for CpaceRistretto255Sha512 {
-    type Group = Ristretto255Group;
-    type Hash = Sha512Hash;
-
-    const DSI: &'static [u8] = b"CPaceRistretto255";
-    const HASH_BLOCK_SIZE: usize = 128;
-    const FIELD_SIZE_BYTES: usize = 32;
-}
+/// The ready-made suite and not a copy of it, so that the vectors check its constants too.
+type CpaceRistretto255Sha512 = pakery_crypto::CpaceRistretto255;
 
 fn h(hex_str: &str) -> Vec<u8> {
     hex::decode(hex_str).expect("valid hex")

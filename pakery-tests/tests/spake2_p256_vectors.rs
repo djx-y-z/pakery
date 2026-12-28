@@ -5,25 +5,11 @@
 
 use pakery_core::crypto::{CpaceGroup, Hash};
 use pakery_core::SharedSecret;
-use pakery_crypto::{
-    HkdfSha256, HmacSha256, P256Group, Sha256Hash, Sha512Hash, SPAKE2_P256_M_COMPRESSED,
-    SPAKE2_P256_N_COMPRESSED,
-};
-use pakery_spake2::{PartyA, PartyB, Spake2Ciphersuite, Spake2Error, Spake2Unconfirmed};
+use pakery_crypto::{HkdfSha256, P256Group, Sha256Hash, Sha512Hash, SPAKE2_P256_N_COMPRESSED};
+use pakery_spake2::{PartyA, PartyB, Spake2Error, Spake2Unconfirmed};
 
-/// SPAKE2 ciphersuite: P-256 + SHA-256.
-struct Spake2P256Sha256;
-
-impl Spake2Ciphersuite for Spake2P256Sha256 {
-    type Group = P256Group;
-    type Hash = Sha256Hash;
-    type Kdf = HkdfSha256;
-    type Mac = HmacSha256;
-
-    const NH: usize = 32;
-    const M_BYTES: &'static [u8] = &SPAKE2_P256_M_COMPRESSED;
-    const N_BYTES: &'static [u8] = &SPAKE2_P256_N_COMPRESSED;
-}
+/// The ready-made suite and not a copy of it, so that the vectors check its constants too.
+type Spake2P256Sha256 = pakery_crypto::Spake2P256;
 
 type A = PartyA<Spake2P256Sha256>;
 type B = PartyB<Spake2P256Sha256>;

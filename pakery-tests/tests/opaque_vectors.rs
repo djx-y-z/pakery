@@ -7,7 +7,6 @@
 //! Vector 1: default identities (public keys)
 //! Vector 2: explicit identities (client=alice, server=bob)
 
-use pakery_core::crypto::IdentityKsf;
 use pakery_crypto::{HkdfSha512, HmacSha512, Ristretto255Dh, Ristretto255Oprf, Sha512Hash};
 use pakery_opaque::OpaqueCiphersuite;
 use pakery_opaque::{
@@ -15,27 +14,8 @@ use pakery_opaque::{
     RegistrationRequest, ServerLogin, ServerRegistration, ServerSetup, KE1,
 };
 
-/// OPAQUE ciphersuite: Ristretto255 + SHA-512 + IdentityKSF.
-struct OpaqueRistretto255Sha512;
-
-impl OpaqueCiphersuite for OpaqueRistretto255Sha512 {
-    type Hash = Sha512Hash;
-    type Kdf = HkdfSha512;
-    type Mac = HmacSha512;
-    type Dh = Ristretto255Dh;
-    type Oprf = Ristretto255Oprf;
-    type Ksf = IdentityKsf;
-
-    const NN: usize = 32;
-    const NSEED: usize = 32;
-    const NOE: usize = 32;
-    const NOK: usize = 32;
-    const NM: usize = 64;
-    const NH: usize = 64;
-    const NPK: usize = 32;
-    const NSK: usize = 32;
-    const NX: usize = 64;
-}
+/// The ready-made suite and not a copy of it, so that the vectors check its constants too.
+type OpaqueRistretto255Sha512 = pakery_crypto::OpaqueRistretto255;
 
 /// Deterministic RNG that returns pre-determined bytes, one scalar at a time.
 struct SequentialRng {
@@ -868,28 +848,49 @@ fn test_fake_credential_client_fails() {
 #[cfg(feature = "argon2")]
 mod argon2_tests {
     use super::*;
-    use pakery_crypto::Argon2idKsf;
 
-    /// OPAQUE ciphersuite with Argon2id KSF.
-    struct OpaqueRistretto255Sha512Argon2;
+    /// The ready-made suite, which the documentation names for production.
+    type OpaqueRistretto255Sha512Argon2 = pakery_crypto::OpaqueRistretto255Argon2;
 
-    impl OpaqueCiphersuite for OpaqueRistretto255Sha512Argon2 {
-        type Hash = Sha512Hash;
-        type Kdf = HkdfSha512;
-        type Mac = HmacSha512;
-        type Dh = Ristretto255Dh;
-        type Oprf = Ristretto255Oprf;
-        type Ksf = Argon2idKsf;
+    /// The RFC has no vectors with Argon2id. So pin that each Argon2id suite is the
+    /// suite its vectors run on, with another KSF, and which one. With the identity
+    /// KSF in its place, every other test would pass.
+    #[test]
+    fn the_argon2id_suites_differ_from_the_tested_ones_only_in_the_ksf() {
+        use core::any::TypeId;
 
-        const NN: usize = 32;
-        const NSEED: usize = 32;
-        const NOE: usize = 32;
-        const NOK: usize = 32;
-        const NM: usize = 64;
-        const NH: usize = 64;
-        const NPK: usize = 32;
-        const NSK: usize = 32;
-        const NX: usize = 64;
+        fn all_but_the_ksf<C: OpaqueCiphersuite>() -> ([TypeId; 5], [usize; 9]) {
+            (
+                [
+                    TypeId::of::<C::Hash>(),
+                    TypeId::of::<C::Kdf>(),
+                    TypeId::of::<C::Mac>(),
+                    TypeId::of::<C::Dh>(),
+                    TypeId::of::<C::Oprf>(),
+                ],
+                [
+                    C::NN,
+                    C::NSEED,
+                    C::NOE,
+                    C::NOK,
+                    C::NM,
+                    C::NH,
+                    C::NPK,
+                    C::NSK,
+                    C::NX,
+                ],
+            )
+        }
+        fn check<Argon2id: OpaqueCiphersuite, Tested: OpaqueCiphersuite>() {
+            assert_eq!(all_but_the_ksf::<Argon2id>(), all_but_the_ksf::<Tested>());
+            assert_eq!(
+                TypeId::of::<Argon2id::Ksf>(),
+                TypeId::of::<pakery_crypto::Argon2idKsf>()
+            );
+        }
+        check::<pakery_crypto::OpaqueRistretto255Argon2, pakery_crypto::OpaqueRistretto255>();
+        #[cfg(feature = "p256")]
+        check::<pakery_crypto::OpaqueP256Argon2, pakery_crypto::OpaqueP256>();
     }
 
     /// A ciphersuite whose KSF returns something other than `Nh` bytes must
